@@ -1,4 +1,5 @@
 #include "bind/bindinglist.hpp"
+#include "bind/mouse/hinter.hpp"
 #include "bind/syscmd/source.hpp"
 #include "core/cmdunit.hpp"
 #include "core/cmdparser.hpp"
@@ -177,15 +178,21 @@ namespace {
     }
 }
 
-bool fixture_scan(std::vector<util::Point2D>& points) {
+bool fixture_scan_targets(std::vector<bind::HintTarget>& targets) {
     ++scans ;
     if(scenario.provider_error) {
         throw std::runtime_error("fixture UI Automation failure") ;
     }
     for(int i = 0 ; i < scenario.target_count ; ++i) {
-        points.emplace_back(100 + i, 200) ;
+        targets.emplace_back(bind::HintTarget{
+            nullptr,
+            0,
+            0,
+            util::SmartElement{},
+            util::Box2D(),
+            util::Point2D(100 + i, 200)}) ;
     }
-    return !points.empty() ;
+    return !targets.empty() ;
 }
 
 bool fixture_key(core::CmdUnit::SPtr& input, std::uint16_t& count) {

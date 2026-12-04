@@ -2,9 +2,12 @@
 
 #include "bind/mode/change_mode.hpp"
 #include "util/color.hpp"
+#include "util/cuia.hpp"
 #include "util/point2d.hpp"
+#include "util/rect.hpp"
 #include "util/screen_metrics.hpp"
 #include "util/screen_textrender.hpp"
+#include "util/uiafwd.hpp"
 #include "util/winwrap.hpp"
 
 #include "core/background.hpp"
@@ -101,6 +104,108 @@ namespace
             }
         }
     } ;
+
+    bool same_or_ancestor(
+            const util::SmartElement& expected,
+            const util::SmartElement& actual) {
+        auto& automation = util::CUIA::get_instance() ;
+        BOOL same = FALSE ;
+        if(!expected || !actual
+                || FAILED(automation->CompareElements(
+                    expected.get(), actual.get(), &same))) {
+            return false ;
+        }
+        if(same == TRUE) {
+            return true ;
+        }
+
+        IUIAutomationTreeWalker* walker_raw = nullptr ;
+        if(FAILED(automation->get_RawViewWalker(&walker_raw)) || !walker_raw) {
+            return false ;
+        }
+        util::SmartTreeWalker walker(walker_raw) ;
+        auto current = actual ;
+        for(std::size_t depth = 0 ; depth < 128 && current ; depth ++) {
+            IUIAutomationElement* parent_raw = nullptr ;
+            if(FAILED(walker->GetParentElement(current.get(), &parent_raw))
+                    || !parent_raw) {
+                return false ;
+            }
+
+            util::SmartElement parent(parent_raw) ;
+            if(FAILED(automation->CompareElements(
+                    expected.get(), parent.get(), &same))) {
+                return false ;
+            }
+            if(same == TRUE) {
+                return true ;
+            }
+            current = std::move(parent) ;
+        }
+        return false ;
+    }
+
+    bool valid_hint_target(
+            const bind::HintTarget& target,
+            HWND expected_foreground) {
+        if(!target.root || !IsWindow(target.root)
+                || !IsWindowVisible(target.root)
+                || !IsWindowEnabled(target.root)) {
+            return false ;
+        }
+
+        DWORD process_id = 0 ;
+        auto thread_id = GetWindowThreadProcessId(target.root, &process_id) ;
+        if(process_id != target.process_id || thread_id != target.thread_id) {
+            return false ;
+        }
+
+        auto foreground = GetForegroundWindow() ;
+        auto foreground_root = foreground ? GetAncestor(foreground, GA_ROOT) : nullptr ;
+        if(expected_foreground && foreground_root != expected_foreground) {
+            return false ;
+        }
+
+        auto hit = WindowFromPoint(target.click_point.data()) ;
+        auto hit_root = hit ? GetAncestor(hit, GA_ROOT) : nullptr ;
+        if(hit_root != target.root) {
+            return false ;
+        }
+
+        if(!target.element) {
+            return false ;
+        }
+
+        IUIAutomationElement* current_raw = nullptr ;
+        auto& automation = util::CUIA::get_instance() ;
+        if(FAILED(automation->ElementFromPoint(
+                    target.click_point.data(), &current_raw)) || !current_raw) {
+            return false ;
+        }
+        util::SmartElement current(current_raw) ;
+        if(!same_or_ancestor(target.element, current)) {
+            return false ;
+        }
+
+        RECT current_bounds{} ;
+        BOOL enabled = FALSE ;
+        BOOL offscreen = TRUE ;
+        if(FAILED(target.element->get_CurrentBoundingRectangle(&current_bounds))
+                || FAILED(target.element->get_CurrentIsEnabled(&enabled))
+                || FAILED(target.element->get_CurrentIsOffscreen(&offscreen))) {
+            return false ;
+        }
+        if(!util::is_equal(current_bounds, target.original_bounds.data())
+                || enabled != TRUE || offscreen == TRUE
+                || target.click_point.x() < current_bounds.left
+                || target.click_point.x() >= current_bounds.right
+                || target.click_point.y() < current_bounds.top
+                || target.click_point.y() >= current_bounds.bottom) {
+            return false ;
+        }
+
+        return true ;
+    }
 
 }
 
@@ -276,6 +381,39 @@ namespace vind
                 return SystemCall::ABORT_SEQUENCE ;
             }
             util::set_cursor_pos(points[*selected]) ;
+            if(click) {
+                click(1, "") ;
+            }
+            finish_selection() ;
+            return SystemCall::SUCCEEDED ;
+        }
+
+        SystemCall Hinter::select_point(
+                const std::vector<util::Point2D>& points,
+                const std::vector<std::string>& hint_texts,
+                std::vector<core::CmdMatcher>& matchers,
+                const std::vector<HintTarget>& targets,
+                HWND expected_foreground,
+                HintClick click) {
+            if(points.size() != targets.size()) {
+                throw std::runtime_error("Hint positions and targets must have the same size.") ;
+            }
+
+            auto selected = start_matching(points, hint_texts, matchers) ;
+            if(!selected) {
+                return SystemCall::ABORT_SEQUENCE ;
+            }
+
+            const auto& target = targets[*selected] ;
+            if(!valid_hint_target(target, expected_foreground)) {
+                return SystemCall::ABORT_SEQUENCE ;
+            }
+
+            util::set_cursor_pos(points[*selected]) ;
+            if(!valid_hint_target(target, expected_foreground)) {
+                return SystemCall::ABORT_SEQUENCE ;
+            }
+
             if(click) {
                 click(1, "") ;
             }

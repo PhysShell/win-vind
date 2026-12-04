@@ -37,10 +37,19 @@ def prepare(source, build, fixture):
                "auto hwnd = util::get_foreground_window() ;",
                "auto hwnd = GetDesktopWindow() ;", "")
     substitute(build, "bind/mouse/easyclick.cpp",
-               "auto root_rect = util::get_window_rect(hwnd) ;",
-               "return fixture_scan(positions) ;\n        auto root_rect = util::get_window_rect(hwnd) ;",
-               '#include "util/point2d.hpp"\n#include <vector>\n'
-               'bool fixture_scan(std::vector<vind::util::Point2D>&) ;')
+               "if(!scan_ui_objects(hwnd, pimpl->scanner_, targets)) {",
+               "if(!fixture_scan_targets(targets)) {",
+               '#include "bind/mouse/hinter.hpp"\n#include <vector>\n'
+               'bool fixture_scan_targets(std::vector<vind::bind::HintTarget>&) ;')
+    substitute(build, "bind/mouse/easyclick.cpp",
+               "                scan_ui_objects(hwnd, pimpl->scanner_, targets) ;",
+               "                fixture_scan_targets(targets) ;", "")
+    substitute(build, "bind/mouse/easyclick.cpp",
+               "return pimpl->hinter_.select_point(\n                points, hint_texts, matchers, targets,\n                GetAncestor(hwnd, GA_ROOT), pimpl->click_) ;",
+               "return pimpl->hinter_.select_point(points, hint_texts, matchers, pimpl->click_) ;", "")
+    substitute(build, "bind/mouse/easyclick.cpp",
+               "return pimpl->hinter_.select_point(\n                points, hint_texts, matchers, targets, nullptr, pimpl->click_) ;",
+               "return pimpl->hinter_.select_point(points, hint_texts, matchers, pimpl->click_) ;", "")
     substitute(build, "bind/mouse/easyclick.cpp",
                "if(!EnumWindows(EnumerateVisibleWindows, reinterpret_cast<LPARAM>(&hwnds))) {",
                "hwnds.push_back(GetDesktopWindow()) ;\n            if(false) {", "")
