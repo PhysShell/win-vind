@@ -28,7 +28,7 @@ namespace vind
              * to the command unit as if typing.
              */
             CmdUnit::SPtr lowlevel_to_typing(
-                const CmdUnit& raw_cmdunit) ;
+                const CmdUnit& raw_cmdunit, bool allow_repeat=true) ;
         } ;
     }
 }

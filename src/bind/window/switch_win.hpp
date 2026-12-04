@@ -7,7 +7,7 @@ namespace vind
 {
     namespace bind
     {
-        class SwitchWindow : public BindedFuncVoid<SwitchWindow> {
+        class SwitchWindow : public BindedFuncFlex<SwitchWindow> {
         private:
             struct Impl ;
             std::unique_ptr<Impl> pimpl ;
@@ -15,7 +15,7 @@ namespace vind
         public:
             explicit SwitchWindow() ;
 
-            void sprocess(
+            SystemCall sprocess(
                 std::uint16_t count, const std::string& args) ;
 
             virtual ~SwitchWindow() noexcept ;
@@ -27,6 +27,17 @@ namespace vind
             bool is_mode_modifiable() const noexcept override {
                 return true ;
             }
+        } ;
+
+        class HintWindow : public BindedFuncFlex<HintWindow> {
+        private:
+            struct Impl ;
+            std::unique_ptr<Impl> pimpl ;
+
+        public:
+            explicit HintWindow() ;
+            ~HintWindow() noexcept override ;
+            SystemCall sprocess(std::uint16_t count, const std::string& args) ;
         } ;
     }
 }

@@ -17,7 +17,8 @@ namespace vind
                 std::size_t target_count,
                 std::vector<Hint>& hint_codes,
                 std::vector<std::string>& hint_labels,
-                const std::string& hintkeys="asdghklqwertyuiopzxcvbnmfj") ;
+                const std::string& hintkeys="asdghklqwertyuiopzxcvbnmfj",
+                bool physical_letters=false) ;
     }
 }
 

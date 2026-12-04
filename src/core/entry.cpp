@@ -302,6 +302,7 @@ namespace vind
             InputHub::get_instance().apply_mapping() ;
 
             auto& settable = SetTable::get_instance() ;
+            InputGate::get_instance().enable_mouseless(settable.get("mouseless").get<bool>()) ;
             for(auto& opt : opt::all_global_options()) {
                 if(settable.get(opt->name()).get<bool>()) {
                     opt->enable() ;
@@ -361,14 +362,20 @@ namespace vind
                     std::string cmd_request(reinterpret_cast<const char*>(data.get())) ;
                     if(!cmd_request.empty()) {
                         auto request_inputs = parse_command(cmd_request) ;
+                        const auto sequence = ihub.new_sequence() ;
                         for(auto input : request_inputs) {
-                            ihub.do_typing(input) ;
+                            ihub.do_typing(input, sequence) ;
                         }
 
                         for(auto input : request_inputs) {
                             // Process functions or external keys included in the argument.
                             // e.g. <move_cursor_left>, {abcd}
-                            handle_system_call(input->execute(1)) ;
+                            auto result = input->execute(1) ;
+                            handle_system_call(result) ;
+                            if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
+                                ihub.cancel_sequence(sequence) ;
+                                break ;
+                            }
                         }
 
                         std::memset(data.get(), 0, pimpl->memsize_) ;
@@ -384,13 +391,12 @@ namespace vind
             }
 
             do {
-                CmdUnit::SPtr input ;
-                std::uint16_t count = 0 ;
-                if(!ihub.pull_input(input, count)) {
+                InputHub::QueuedInput input ;
+                if(!ihub.pull_input(input)) {
                     if(settable.get("showcmd").get<bool>()) {
-                        if(count > 0) {
+                        if(input.count > 0) {
                             opt::VCmdLine::reset() ;
-                            opt::VCmdLine::print(opt::StaticMessage(std::to_string(count))) ;
+                            opt::VCmdLine::print(opt::StaticMessage(std::to_string(input.count))) ;
                         }
                     }
                     continue ;
@@ -409,7 +415,7 @@ namespace vind
                             break ;
                         }
                         std::stringstream ss ;
-                        ss << count ;
+                        ss << input.count ;
 
                         auto cmd = matcher->get_command() ;
                         auto end_itr = cmd.begin() + hist_size ;
@@ -422,7 +428,11 @@ namespace vind
                     }
                 }
 
-                handle_system_call(input->execute(count)) ;
+                auto result = input.command->execute(input.count) ;
+                handle_system_call(result) ;
+                if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
+                    ihub.cancel_sequence(input.sequence) ;
+                }
 
                 // correct the state to avoid cases that a virtual key
                 // is judged to be pressed, though a real key is released.

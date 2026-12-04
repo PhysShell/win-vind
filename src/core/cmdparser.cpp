@@ -39,6 +39,13 @@ namespace vind
 
             auto keystrset = util::split(inside_of_brackets, "-") ;
             for(auto itr = keystrset.begin() ; itr != keystrset.end() ; itr ++) {
+                auto lowercode = util::A2a(*itr) ;
+                if(lowercode.size() == 4 && lowercode.compare(0, 3, "vk_") == 0
+                        && lowercode.back() >= 'a' && lowercode.back() <= 'z') {
+                    auto code = static_cast<unsigned char>(KEYCODE_A + lowercode.back() - 'a') ;
+                    keyset.insert(KeyCode{code}) ;
+                    continue ;
+                }
 
                 //If isn't begin(), regards it as ascii.
                 if(itr != keystrset.begin() && itr->length() == 1) {
@@ -50,8 +57,6 @@ namespace vind
                 }
 
                 // regard as a specific system keycode.
-                auto lowercode = util::A2a(*itr) ;
-
                 static std::unordered_map<std::string, char> magic_ascii_{
                     {"space", ' '},
                     {"hbar",  '-'},

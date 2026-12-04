@@ -24,6 +24,7 @@ namespace vind
     {
         struct GridMove::Impl {
             Hinter hinter_ ;
+            HintClick click_ ;
 
             int grid_w_ ;
             int grid_h_ ;
@@ -33,9 +34,10 @@ namespace vind
 
             std::vector<core::CmdMatcher> matchers_ ;
 
-            Impl()
+            explicit Impl(HintClick click)
             : hinter_(opt::search_options(
                     opt::VCmdLine().name())),
+              click_(click),
               grid_w_(0),
               grid_h_(0),
               points_(),
@@ -49,20 +51,20 @@ namespace vind
                 std::vector<std::string>& hint_texts) ;
         } ;
 
-        GridMove::GridMove()
-        : BindedFuncVoid("gridmove"),
-          pimpl(std::make_unique<Impl>())
+        GridMove::GridMove(const char* name, HintClick click)
+        : BindedFuncFlex(name, SystemCall::ABORT_SEQUENCE),
+          pimpl(std::make_unique<Impl>(click))
         {}
 
         GridMove::~GridMove() noexcept = default ;
         GridMove::GridMove(GridMove&&) = default ;
         GridMove& GridMove::operator=(GridMove&&) = default ;
 
-        void GridMove::sprocess(
+        SystemCall GridMove::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
-            pimpl->hinter_.start_matching(
-                pimpl->points_, pimpl->hint_texts_, pimpl->matchers_) ;
+            return pimpl->hinter_.select_point(
+                pimpl->points_, pimpl->hint_texts_, pimpl->matchers_, pimpl->click_) ;
         }
 
         void GridMove::reconstruct() {
@@ -103,6 +105,7 @@ namespace vind
                 std::vector<std::string>& hint_texts) {
             auto& settable = core::SetTable::get_instance() ;
             const auto hintkeys = settable.get("hintkeys").get<std::string>() ;
+            const auto physical_letters = settable.get("mouseless").get<bool>() ;
 
             auto monitors = util::get_all_monitor_metrics() ;
 
@@ -110,14 +113,14 @@ namespace vind
             std::vector<core::Hint> m_hints ;
             std::vector<std::string> m_hint_texts ;
             core::assign_identifier_hints(
-                monitors.size(), m_hints, m_hint_texts, hintkeys) ;
+                monitors.size(), m_hints, m_hint_texts, hintkeys, physical_letters) ;
 
             // Assign hints for grid cells of each monitor.
             std::vector<core::Hint> c_hints ;
             std::vector<std::string> c_hint_texts ;
             auto cell_nums = static_cast<std::size_t>(grid_h_ * grid_w_) ;
             core::assign_identifier_hints(
-                cell_nums, c_hints, c_hint_texts, hintkeys) ;
+                cell_nums, c_hints, c_hint_texts, hintkeys, physical_letters) ;
 
             for(std::size_t mi = 0 ; mi < monitors.size() ; mi ++) {
                 const auto& rect = monitors[mi].rect ;

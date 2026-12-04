@@ -54,7 +54,11 @@ namespace vind
                 logfont.lfQuality        = ANTIALIASED_QUALITY ;
                 logfont.lfFaceName[0]    = L'\0' ;
             }
-            virtual ~Impl() noexcept = default ;
+            virtual ~Impl() noexcept {
+                if(hfont) {
+                    SelectObject(hdc.get(), GetStockObject(SYSTEM_FONT)) ;
+                }
+            }
 
             void copy_copyable_variables(const Impl& rhs) {
                 fg_color = rhs.fg_color ;
@@ -113,6 +117,12 @@ namespace vind
         {
             initialize_dc(enable_double_buffering) ;
             set_font(font_size, font_weight, face_name) ;
+        }
+
+        ScreenTextRenderer::ScreenTextRenderer(HDC target)
+        : pimpl(std::make_unique<Impl>())
+        {
+            pimpl->hdc = util::HDCSPtr(target, [](HDC) {}) ;
         }
 
         void ScreenTextRenderer::copy(const ScreenTextRenderer& rhs) {
@@ -174,8 +184,9 @@ namespace vind
 
         void ScreenTextRenderer::apply_font(float scale) {
             pimpl->logfont.lfHeight = static_cast<LONG>(pimpl->font_size * scale) ;
-            pimpl->hfont = util::create_font(pimpl->logfont) ;
-            util::select_obj(pimpl->hdc, pimpl->hfont) ;
+            auto font = util::create_font(pimpl->logfont) ;
+            util::select_obj(pimpl->hdc, font) ;
+            pimpl->hfont = std::move(font) ;
         }
 
         //foreground color
@@ -209,13 +220,18 @@ namespace vind
         }
 
         void ScreenTextRenderer::draw(const std::string& str, const Point2D& pos, int extra) {
+            draw(str, pos, extra, get_monitor_scale(pos)) ;
+        }
+
+        void ScreenTextRenderer::draw(
+                const std::string& str, const Point2D& pos, int extra, float scale) {
             if(SetTextCharacterExtra(pimpl->hdc.get(), extra) == static_cast<int>(0x80000000)) {
                 throw RUNTIME_EXCEPT("Could not set a character margin.") ;
             }
             auto wstr = s_to_ws(str) ;
 
             // Change the scale of font regarding the DPI.
-            apply_font(get_monitor_scale(pos)) ;
+            apply_font(scale) ;
 
             if(!TextOutW(
                     pimpl->hdc.get(), pos.x(), pos.y(),

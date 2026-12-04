@@ -3,6 +3,7 @@
 #include "hinter.hpp"
 
 #include "util/container.hpp"
+#include "util/cuia.hpp"
 #include "util/point2d.hpp"
 #include "util/rect.hpp"
 #include "util/uiwalker.hpp"
@@ -31,11 +32,11 @@ namespace
 
     struct ProcessScanInfo {
         DWORD pid ;
-        std::vector<util::Point2D>& points ;
+        std::vector<bind::HintTarget>& targets ;
     } ;
 
     BOOL CALLBACK ScanCenterPoint(HWND hwnd, LPARAM lparam) {
-        auto obj_list = reinterpret_cast<std::vector<util::Point2D>*>(lparam) ;
+        auto targets = reinterpret_cast<std::vector<bind::HintTarget>*>(lparam) ;
 
         if(!IsWindowVisible(hwnd)) {
             return TRUE ;
@@ -57,23 +58,43 @@ namespace
             return TRUE ;
         }
 
-        obj_list->emplace_back(
-                util::center_x(rect),
-                util::center_y(rect)) ;
+        auto root = GetAncestor(hwnd, GA_ROOT) ;
+        if(!root) {
+            return TRUE ;
+        }
+
+        DWORD process_id = 0 ;
+        auto thread_id = GetWindowThreadProcessId(root, &process_id) ;
+        util::SmartElement element ;
+        try {
+            element = util::CUIA::get_instance().get_root_element(root) ;
+        }
+        catch(...) {
+            // A window without a UI Automation identity cannot be safely replayed.
+            return TRUE ;
+        }
+
+        targets->emplace_back(bind::HintTarget{
+            root,
+            process_id,
+            thread_id,
+            std::move(element),
+            util::Box2D(rect),
+            util::Point2D(util::center_x(rect), util::center_y(rect))}) ;
         return TRUE ;
     }
 
     BOOL CALLBACK EnumerateAllThread(HWND hwnd, LPARAM lparam) {
         auto psinfo = reinterpret_cast<ProcessScanInfo*>(lparam) ;
 
-        DWORD procid ;
+        DWORD procid = 0 ;
         auto thid = GetWindowThreadProcessId(hwnd, &procid) ;
 
         if(procid == psinfo->pid) {
             //enumerate all threads owned by the parent process.
             EnumThreadWindows(
                 thid, ScanCenterPoint,
-                reinterpret_cast<LPARAM>(&(psinfo->points))) ;
+                reinterpret_cast<LPARAM>(&(psinfo->targets))) ;
         }
 
         return TRUE ;
@@ -82,7 +103,9 @@ namespace
     struct UIScanner : public util::UIWalker {
         UIScanner()
         : UIWalker(UIA_IsKeyboardFocusablePropertyId)
-        {}
+        {
+            enable_fullcontrol() ;
+        }
 
         bool filter_element(const util::SmartElement& elem) override {
             BOOL flag ;
@@ -96,10 +119,10 @@ namespace
     bool scan_ui_objects(
             HWND hwnd,
             util::UIWalker& scanner,
-            std::vector<util::SmartElement>& elements,
-            std::vector<util::Point2D>& positions) {
+            std::vector<bind::HintTarget>& targets) {
 
         auto root_rect = util::get_window_rect(hwnd) ;
+        std::vector<util::SmartElement> elements ;
 
         auto& settable = core::SetTable::get_instance() ;
         if(settable.get("uiacachebuild").get<bool>()) {
@@ -110,32 +133,61 @@ namespace
             scanner.scan(hwnd, elements) ;
         }
 
+        const auto initial_count = targets.size() ;
+        auto root = GetAncestor(hwnd, GA_ROOT) ;
+        if(!root) {
+            return false ;
+        }
+
+        DWORD process_id = 0 ;
+        auto thread_id = GetWindowThreadProcessId(root, &process_id) ;
         for(auto& elem : elements) {
             RECT rect ;
             if(util::is_failed(elem->get_CachedBoundingRectangle(&rect))) {
                 throw RUNTIME_EXCEPT("Could not get a rectangle of a element.") ;
             }
 
-            if(util::is_fully_in_range(rect, root_rect)) {
-                positions.emplace_back(
-                    util::center_x(rect), util::center_y(rect)) ;
+            if(util::width(rect) > 0 && util::height(rect) > 0
+                    && !util::is_offscreen(elem) && util::is_fully_in_range(rect, root_rect)) {
+                targets.emplace_back(bind::HintTarget{
+                    root,
+                    process_id,
+                    thread_id,
+                    elem,
+                    util::Box2D(rect),
+                    util::Point2D(util::center_x(rect), util::center_y(rect))}) ;
             }
         }
+        if(targets.size() == initial_count) {
+            return false ;
+        }
 
-        // enumerate all window owned by the foreground window process.
-        DWORD procid ;
-        if(GetWindowThreadProcessId(hwnd, &procid)) {
-            ProcessScanInfo psinfo{procid, positions} ;
+        // Legacy hints also include window centers from the same process.
+        DWORD procid = 0 ;
+        if(!settable.get("mouseless").get<bool>() && GetWindowThreadProcessId(hwnd, &procid)) {
+            ProcessScanInfo psinfo{procid, targets} ;
             if(!EnumWindows(EnumerateAllThread, reinterpret_cast<LPARAM>(&psinfo))) {
                 throw RUNTIME_EXCEPT("Failed to scan for threads in the same process.") ;
             }
         }
 
-        if(positions.empty()) {
-            return false ;
-        }
-        util::remove_deplication(positions) ;
+        std::sort(targets.begin(), targets.end(), [](const auto& lhs, const auto& rhs) {
+            return lhs.click_point < rhs.click_point ;
+        }) ;
+        targets.erase(std::unique(targets.begin(), targets.end(), [](const auto& lhs, const auto& rhs) {
+            return lhs.click_point == rhs.click_point ;
+        }), targets.end()) ;
         return true ;
+    }
+
+    std::vector<util::Point2D> get_points(
+            const std::vector<bind::HintTarget>& targets) {
+        std::vector<util::Point2D> points ;
+        points.reserve(targets.size()) ;
+        for(const auto& target : targets) {
+            points.push_back(target.click_point) ;
+        }
+        return points ;
     }
 }
 
@@ -148,18 +200,20 @@ namespace vind
         struct EasyClick::Impl {
             Hinter hinter_ ;
             UIScanner scanner_ ;
+            HintClick click_ ;
 
-            Impl()
+            explicit Impl(HintClick click)
             : hinter_(opt::search_options(
                 opt::AsyncUIACacheBuilder().name(),
                 opt::VCmdLine().name())),
-              scanner_()
+              scanner_(),
+              click_(click)
             {}
         } ;
 
-        EasyClick::EasyClick()
-        : BindedFuncVoid("easyclick"),
-          pimpl(std::make_unique<Impl>())
+        EasyClick::EasyClick(const char* name, HintClick click)
+        : BindedFuncFlex(name, SystemCall::ABORT_SEQUENCE),
+          pimpl(std::make_unique<Impl>(click))
         {
             opt::AsyncUIACacheBuilder::register_properties(
                     pimpl->scanner_.get_properties()) ;
@@ -169,28 +223,30 @@ namespace vind
         EasyClick::EasyClick(EasyClick&&) = default ;
         EasyClick& EasyClick::operator=(EasyClick&&) = default ;
 
-        void EasyClick::sprocess(
+        SystemCall EasyClick::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
             auto& settable = core::SetTable::get_instance() ;
 
-            std::vector<util::SmartElement> elems ;
-            std::vector<util::Point2D> points ;
+            std::vector<HintTarget> targets ;
 
             auto hwnd = util::get_foreground_window() ;
             if(!hwnd) {
-                return ;
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
-            if(!scan_ui_objects(hwnd, pimpl->scanner_, elems, points)) {
-                return ;
+            if(!scan_ui_objects(hwnd, pimpl->scanner_, targets)) {
+                return SystemCall::ABORT_SEQUENCE ;
             }
+
+            auto points = get_points(targets) ;
 
             std::vector<core::Hint> hints ;
             std::vector<std::string> hint_texts ;
             core::assign_identifier_hints(
                 points.size(), hints, hint_texts,
-                settable.get("hintkeys").get<std::string>()) ;
+                settable.get("hintkeys").get<std::string>(),
+                settable.get("mouseless").get<bool>()) ;
 
             std::vector<core::CmdMatcher> matchers{} ;
             for(const auto& hint : hints) {
@@ -201,7 +257,9 @@ namespace vind
                 matchers.emplace_back(std::move(cmds)) ;
             }
 
-            pimpl->hinter_.start_matching(points, hint_texts, matchers) ;
+            return pimpl->hinter_.select_point(
+                points, hint_texts, matchers, targets,
+                GetAncestor(hwnd, GA_ROOT), pimpl->click_) ;
         }
 
         void EasyClick::reconstruct() {
@@ -287,18 +345,20 @@ namespace vind
         struct EasyClickAll::Impl {
             Hinter hinter_ ;
             UIScanner scanner_ ;
+            HintClick click_ ;
 
-            Impl()
+            explicit Impl(HintClick click)
             : hinter_(opt::search_options(
                 opt::AsyncUIACacheBuilder().name(),
                 opt::VCmdLine().name())),
-              scanner_()
+              scanner_(),
+              click_(click)
             {}
         } ;
 
-        EasyClickAll::EasyClickAll()
-        : BindedFuncVoid("easyclick_all"),
-          pimpl(std::make_unique<Impl>())
+        EasyClickAll::EasyClickAll(const char* name, HintClick click)
+        : BindedFuncFlex(name, SystemCall::ABORT_SEQUENCE),
+          pimpl(std::make_unique<Impl>(click))
         {
             opt::AsyncUIACacheBuilder::register_properties(
                     pimpl->scanner_.get_properties()) ;
@@ -308,7 +368,7 @@ namespace vind
         EasyClickAll::EasyClickAll(EasyClickAll&&) = default ;
         EasyClickAll& EasyClickAll::operator=(EasyClickAll&&) = default ;
 
-        void EasyClickAll::sprocess(
+        SystemCall EasyClickAll::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
             auto& settable = core::SetTable::get_instance() ;
@@ -319,22 +379,25 @@ namespace vind
             }
 
             if(hwnds.empty()) {
-                return ;
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
-            std::vector<util::SmartElement> elems ;
-            std::vector<util::Point2D> points ;
+            std::vector<HintTarget> targets ;
             for(auto hwnd : hwnds) {
-                if(!scan_ui_objects(hwnd, pimpl->scanner_, elems, points)) {
-                    return ;
-                }
+                scan_ui_objects(hwnd, pimpl->scanner_, targets) ;
             }
+            if(targets.empty()) {
+                return SystemCall::ABORT_SEQUENCE ;
+            }
+
+            auto points = get_points(targets) ;
 
             std::vector<core::Hint> hints ;
             std::vector<std::string> hint_texts ;
             core::assign_identifier_hints(
                 points.size(), hints, hint_texts,
-                settable.get("hintkeys").get<std::string>()) ;
+                settable.get("hintkeys").get<std::string>(),
+                settable.get("mouseless").get<bool>()) ;
 
             std::vector<core::CmdMatcher> matchers{} ;
             for(const auto& hint : hints) {
@@ -345,7 +408,8 @@ namespace vind
                 matchers.emplace_back(std::move(cmds)) ;
             }
 
-            pimpl->hinter_.start_matching(points, hint_texts, matchers) ;
+            return pimpl->hinter_.select_point(
+                points, hint_texts, matchers, targets, nullptr, pimpl->click_) ;
         }
 
         void EasyClickAll::reconstruct() {

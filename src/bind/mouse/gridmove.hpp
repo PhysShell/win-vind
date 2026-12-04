@@ -2,6 +2,7 @@
 #define _GRIDMOVE_HPP
 
 #include "bind/bindedfunc.hpp"
+#include "hinter.hpp"
 
 #include <memory>
 
@@ -10,16 +11,16 @@ namespace vind
 {
     namespace bind
     {
-        class GridMove : public BindedFuncVoid<GridMove> {
+        class GridMove : public BindedFuncFlex<GridMove> {
         private:
             struct Impl ;
             std::unique_ptr<Impl> pimpl ;
 
         public:
-            explicit GridMove() ;
+            explicit GridMove(const char* name="gridmove", HintClick click=nullptr) ;
             virtual ~GridMove() noexcept ;
 
-            void sprocess(
+            SystemCall sprocess(
                 std::uint16_t count, const std::string& args) ;
 
             GridMove(GridMove&&) ;

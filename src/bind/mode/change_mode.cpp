@@ -48,6 +48,7 @@ namespace vind
             //When this function is called, binded key is down.
             //Thus, its key is needed to be up before absorbing key.
             auto& igate = core::InputGate::get_instance() ;
+            igate.suppress_mouseless_release(KEYCODE_SCROLL) ;
             igate.close_all_ports_with_refresh() ;
             igate.absorb() ;
 
@@ -150,6 +151,11 @@ namespace vind
             ac.apply(core::get_leave_event(m)) ;
 
             auto& igate = core::InputGate::get_instance() ;
+            if(igate.mouseless_enabled() && igate.is_absorbed()) {
+                for(auto key : igate.pressed_list()) {
+                    igate.suppress_mouseless_release(key) ;
+                }
+            }
             igate.close_all_ports() ;
             igate.unabsorb() ;
 

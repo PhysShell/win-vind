@@ -35,7 +35,7 @@ imap <f8> <f20>
 imap <esc-down> <f20>
 
 " Define with your favorite bindings.
-imap <ctrl-shift-space> <easyclick><click_left>
+imap <ctrl-shift-space> <easyclick_left>
 
 " Scan UI objects asynchronously  (Optional)
 set uiacachebuild

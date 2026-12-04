@@ -10,6 +10,8 @@ namespace vind
     {
         std::vector<Param> SetTable::default_params {
             Param("hintkeys", "asdghklqwertyuiopzxcvbnmfj"),
+            Param("mouseless", false),
+            Param("mouseless_hint_insert", false),
 
             Param("arrangewin_ignore", ""),
 

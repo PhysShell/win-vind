@@ -23,6 +23,7 @@ namespace vind
         using SmartElement      = SmartCom<IUIAutomationElement> ;
         using SmartElementArray = SmartCom<IUIAutomationElementArray> ;
         using SmartCacheReq     = SmartCom<IUIAutomationCacheRequest> ;
+        using SmartTreeWalker   = SmartCom<IUIAutomationTreeWalker> ;
     }
 }
 

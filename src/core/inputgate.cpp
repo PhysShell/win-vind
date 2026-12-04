@@ -17,6 +17,7 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <queue>
@@ -31,6 +32,13 @@
 #define SC_MAPHOOK static_cast<vind::SystemCall>(105)
 #define SC_MAPHOOK_REPRD static_cast<vind::SystemCall>(100)
 
+namespace {
+    enum class KeyCapture { Up, Down, Suppressed } ;
+
+    constexpr std::array shortcut_modifiers{
+        VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN
+    } ;
+}
 
 namespace vind
 {
@@ -51,6 +59,10 @@ namespace vind
             std::array<std::chrono::system_clock::time_point, 256> timestamps_ ;
 
             bool absorb_state_ ;
+            std::atomic_bool mouseless_{false} ;
+            std::array<bool, 256> shortcut_modifier_down_{} ;
+            std::array<bool, 256> passed_down_{} ;
+            std::array<std::atomic<KeyCapture>, 256> captured_{} ;
 
             std::queue<KeySet> pool_ ;
             bool pool_reprd_mode_ ;
@@ -68,6 +80,9 @@ namespace vind
               pool_(),
               pool_reprd_mode_(false)
             {
+                for(auto& key : captured_) {
+                    key = KeyCapture::Up ;
+                }
                 for(std::size_t i = 0 ; i < identity_map_.size() ; i ++) {
                     identity_map_[i].resize(256) ;
                     std::fill(
@@ -131,7 +146,17 @@ namespace vind
             }
         }
 
-        void InputGate::reconstruct() {
+        void InputGate::enable_mouseless(bool enabled) noexcept {
+            pimpl->mouseless_ = enabled ;
+        }
+
+        bool InputGate::mouseless_enabled() const noexcept {
+            return pimpl->mouseless_ ;
+        }
+
+        void InputGate::suppress_mouseless_release(KeyCode key) noexcept {
+            auto held = KeyCapture::Down ;
+            pimpl->captured_[key.to_code()].compare_exchange_strong(held, KeyCapture::Suppressed) ;
         }
 
         LRESULT CALLBACK InputGate::hook_proc(int n_code, WPARAM w_param, LPARAM l_param) {
@@ -143,12 +168,44 @@ namespace vind
 
             auto kbd = reinterpret_cast<KBDLLHOOKSTRUCT*>(l_param) ;
             auto code = static_cast<unsigned char>(kbd->vkCode) ;
+            auto& gate = *self.pimpl ;
+            auto mouseless = gate.mouseless_.load() ;
+            auto pressed = !(w_param & KEYUP_MASK) ;
+            auto injected = (kbd->flags & LLKHF_INJECTED) != 0 ;
+            auto& captured = gate.captured_[code] ;
+            auto capture = !injected && !pressed ? captured.exchange(KeyCapture::Up) : captured.load() ;
+            if(!injected && capture == KeyCapture::Suppressed && pressed) {
+                return 1 ;
+            }
+            auto shortcut_modifier = std::find(
+                shortcut_modifiers.begin(), shortcut_modifiers.end(), code) != shortcut_modifiers.end() ;
+            if(shortcut_modifier && !gate.port_state_[code]) {
+                gate.shortcut_modifier_down_[code] = pressed ;
+            }
+
+            if(mouseless && injected) {
+                return CallNextHookEx(NULL, n_code, w_param, l_param) ;
+            }
+            if(!injected) {
+                auto shortcut_key = pressed && mouseless && capture == KeyCapture::Up && std::any_of(
+                    shortcut_modifiers.begin(), shortcut_modifiers.end(), [&gate](int modifier) {
+                        return gate.shortcut_modifier_down_[modifier] ;
+                    }) ;
+                auto reserved = shortcut_modifier || code == VK_CAPITAL || code == KEYCODE_CAPSLOCK
+                    || code == KEYCODE_F15 ;
+                if(gate.passed_down_[code] || (mouseless && (reserved || shortcut_key))) {
+                    gate.passed_down_[code] = pressed ;
+                    gate.state_[code] = false ;
+                    gate.real_state_[code] = false ;
+                    return CallNextHookEx(NULL, n_code, w_param, l_param) ;
+                }
+            }
 
             auto mode = get_global_mode() ;
 
-            if(!(kbd->flags & LLKHF_INJECTED)) {
+            if(!injected) {
                 // The message is not generated with SendInput.
-                auto state = !(w_param & KEYUP_MASK) ;
+                auto state = pressed ;
 
                 self.pimpl->lowlevel_state_[code] = state ;
                 self.pimpl->timestamps_[code] = std::chrono::system_clock::now() ;
@@ -175,8 +232,19 @@ namespace vind
                     || self.pimpl->identity_map_[static_cast<int>(mode)][code]) {
                 return CallNextHookEx(NULL, n_code, w_param, l_param) ;
             }
-            if(self.pimpl->absorb_state_) {
+            if(mouseless && core::KeyCode(code).is_shift()) {
+                return CallNextHookEx(NULL, n_code, w_param, l_param) ;
+            }
+            if(capture == KeyCapture::Suppressed || gate.absorb_state_
+                    || (mouseless && code == KEYCODE_SCROLL)) {
+                if(!injected && pressed && mouseless) {
+                    auto released = KeyCapture::Up ;
+                    captured.compare_exchange_strong(released, KeyCapture::Down) ;
+                }
                 return 1 ;
+            }
+            if(!injected && mouseless) {
+                gate.passed_down_[code] = pressed ;
             }
             return CallNextHookEx(NULL, n_code, w_param, l_param) ;
         }
@@ -270,7 +338,8 @@ namespace vind
         }
 
         bool InputGate::is_pressed(KeyCode keycode) noexcept {
-            return pimpl->state_[keycode.to_code()] ;
+            auto code = keycode.to_code() ;
+            return pimpl->captured_[code] != KeyCapture::Suppressed && pimpl->state_[code] ;
         }
         bool InputGate::is_really_pressed(KeyCode keycode) noexcept {
             return pimpl->real_state_[keycode.to_code()] ;
@@ -347,7 +416,7 @@ namespace vind
             // If this function is called by pressed button,
             // it has to send message "KEYUP" to OS (not absorbed).
             for(unsigned char i = 1 ; i < 255 ; i ++) {
-                if(pimpl->state_[i]) {
+                if(is_pressed(i)) {
                     // open a port to release the key state.
                     open_port(i) ;
                     release_keystate(i) ;
