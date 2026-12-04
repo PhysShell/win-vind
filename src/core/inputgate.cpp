@@ -60,8 +60,7 @@ namespace vind
 
             bool absorb_state_ ;
             std::atomic_bool mouseless_{false} ;
-            std::array<bool, 256> physical_modifiers_{} ;
-            std::array<bool, 256> injected_modifiers_{} ;
+            std::array<bool, 256> shortcut_modifier_down_{} ;
             std::array<bool, 256> passed_down_{} ;
             std::array<std::atomic<KeyCapture>, 256> captured_{} ;
 
@@ -181,8 +180,7 @@ namespace vind
             auto shortcut_modifier = std::find(
                 shortcut_modifiers.begin(), shortcut_modifiers.end(), code) != shortcut_modifiers.end() ;
             if(shortcut_modifier && !gate.port_state_[code]) {
-                auto& modifiers = injected ? gate.injected_modifiers_ : gate.physical_modifiers_ ;
-                modifiers[code] = pressed ;
+                gate.shortcut_modifier_down_[code] = pressed ;
             }
 
             if(mouseless && injected) {
@@ -191,7 +189,7 @@ namespace vind
             if(!injected) {
                 auto shortcut_key = pressed && mouseless && capture == KeyCapture::Up && std::any_of(
                     shortcut_modifiers.begin(), shortcut_modifiers.end(), [&gate](int modifier) {
-                        return gate.physical_modifiers_[modifier] || gate.injected_modifiers_[modifier] ;
+                        return gate.shortcut_modifier_down_[modifier] ;
                     }) ;
                 auto reserved = shortcut_modifier || code == VK_CAPITAL || code == KEYCODE_CAPSLOCK
                     || code == KEYCODE_F15 ;
