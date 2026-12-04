@@ -62,22 +62,18 @@ namespace vind
                     continue ;
                 }
 
-                std::vector<core::CmdUnit::SPtr> inputs ;
-                std::vector<std::uint16_t> in_counts ;
-                if(!ihub.pull_all_inputs(
-                        inputs, in_counts, core::Mode::GUI_NORMAL, true)) {
+                if(!ihub.map_pending_inputs(core::Mode::GUI_NORMAL)) {
                     continue ;
                 }
 
                 while(!ihub.is_empty_queue()) {
-                    core::CmdUnit::SPtr output ;
-                    std::uint16_t count ;
-                    if(!ihub.fetch_input(output, count)) {
+                    core::InputHub::QueuedInput output ;
+                    if(!ihub.fetch_input(output)) {
                         continue ;
                     }
-                    res = util::enum_or(res, output->execute(count)) ;
+                    res = util::enum_or(res, output.command->execute(output.count)) ;
                     if(util::enum_has_bits(res, SystemCall::ABORT_SEQUENCE)) {
-                        ihub.clear_queue() ;
+                        ihub.cancel_sequence(output.sequence) ;
                         break ;
                     }
                 }

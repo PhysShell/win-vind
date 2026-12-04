@@ -12,6 +12,7 @@
 #include "util/type_traits.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 
 
@@ -42,61 +43,30 @@ namespace
 
     class InputQueue {
     private:
-        std::vector<CmdUnit::SPtr> keys ;
-        std::vector<std::uint16_t> cnts ;
-        std::size_t idx ;
+        std::deque<InputHub::QueuedInput> entries_ ;
 
     public:
-        explicit InputQueue()
-        : keys(),
-          cnts(),
-          idx(0)
-        {}
-
-        void clear() {
-            idx = 0 ;
-            keys.clear() ;
-            cnts.clear() ;
+        void cancel(InputHub::SequenceId sequence) {
+            const auto first = std::remove_if(entries_.begin(), entries_.end(),
+                [sequence](const auto& entry) { return entry.sequence == sequence ; }) ;
+            entries_.erase(first, entries_.end()) ;
         }
 
-        bool empty() {
-            return keys.empty() ;
+        bool empty() const noexcept {
+            return entries_.empty() ;
         }
 
-        bool dequeue(CmdUnit::SPtr& key, std::uint16_t& count) {
+        bool dequeue(InputHub::QueuedInput& entry) {
             if(empty()) {
                 return false ;
             }
-            key = keys[idx] ;
-            count = cnts[idx] ;
-            idx ++ ;
-            if(idx >= keys.size()) {
-                clear() ;
-            }
+            entry = std::move(entries_.front()) ;
+            entries_.pop_front() ;
             return true ;
         }
 
-        bool enqueue(const CmdUnit::SPtr& key, std::uint16_t count) {
-            keys.push_back(key) ;
-            cnts.push_back(count) ;
-            return true ;
-        }
-
-        void dequeue_full(
-                std::vector<CmdUnit::SPtr>& dump_keys,
-                std::vector<std::uint16_t>& dump_cnts) {
-            dump_keys.insert(
-                dump_keys.end(), keys.begin() + idx, keys.end()) ;
-            dump_cnts.insert(
-                dump_cnts.end(), cnts.begin() + idx, cnts.end()) ;
-            clear() ;
-        }
-
-        void enqueue_full(
-                const std::vector<CmdUnit::SPtr>& push_keys,
-                const std::vector<std::uint16_t>& push_cnts) {
-            keys.insert(keys.end(), push_keys.begin(), push_keys.end()) ;
-            cnts.insert(cnts.end(), push_cnts.begin(), push_cnts.end()) ;
+        void enqueue(const CmdUnit::SPtr& key, std::uint16_t count, InputHub::SequenceId sequence) {
+            entries_.push_back({key, count, sequence}) ;
         }
     } ;
 }
@@ -111,6 +81,7 @@ namespace vind
             std::string count_{} ;
             InputQueue typing_queue_{} ;
             InputQueue waiting_queue_{} ;
+            SequenceId last_sequence_ = 0 ;
         } ;
 
         InputHub::InputHub()
@@ -175,11 +146,12 @@ namespace vind
             return true ;
         }
 
-        bool InputHub::do_typing(const CmdUnit::SPtr& input) {
+        bool InputHub::do_typing(const CmdUnit::SPtr& input, SequenceId sequence) {
             if(input->empty()) {
                 return false ;
             }
-            return pimpl->typing_queue_.enqueue(input, 1) ;
+            pimpl->typing_queue_.enqueue(input, 1, sequence) ;
+            return true ;
         }
 
         bool InputHub::is_empty_queue() const noexcept {
@@ -187,9 +159,15 @@ namespace vind
                 && pimpl->waiting_queue_.empty() ;
         }
 
-        void InputHub::clear_queue() {
-            pimpl->waiting_queue_.clear() ;
-            pimpl->typing_queue_.clear() ;
+        InputHub::SequenceId InputHub::new_sequence() noexcept {
+            return ++pimpl->last_sequence_ ;
+        }
+
+        void InputHub::cancel_sequence(SequenceId sequence) {
+            if(sequence != 0) {
+                pimpl->waiting_queue_.cancel(sequence) ;
+                pimpl->typing_queue_.cancel(sequence) ;
+            }
         }
 
         bool InputHub::fetch_input(
@@ -197,51 +175,37 @@ namespace vind
                 std::uint16_t& fetched_count,
                 Mode mode,
                 bool parse_count) {
-            if(!pimpl->waiting_queue_.empty()) {
-                return pimpl->waiting_queue_.dequeue(fetched_input, fetched_count) ;
+            QueuedInput entry ;
+            if(!fetch_input(entry, mode, parse_count)) {
+                fetched_count = entry.count ;
+                return false ;
             }
-
-            if(!pimpl->typing_queue_.empty()) {
-                return pimpl->typing_queue_.dequeue(fetched_input, fetched_count) ;
-            }
-
-            return get_typed_input(
-                fetched_input, fetched_count, mode, parse_count) ;
+            fetched_input = std::move(entry.command) ;
+            fetched_count = entry.count ;
+            return true ;
         }
 
-        bool InputHub::fetch_all_inputs(
-                std::vector<CmdUnit::SPtr>& fetched_inputs,
-                std::vector<std::uint16_t>& fetched_counts,
+        bool InputHub::fetch_input(
+                QueuedInput& input,
                 Mode mode,
                 bool parse_count) {
-            if(is_empty_queue()) {
-                CmdUnit::SPtr input ;
-                std::uint16_t count ;
-                if(!get_typed_input(
-                        input, count, mode, parse_count)) {
-                    return false ;
-                }
-                fetched_inputs.push_back(std::move(input)) ;
-                fetched_counts.push_back(count) ;
+            if(pimpl->waiting_queue_.dequeue(input) || pimpl->typing_queue_.dequeue(input)) {
                 return true ;
             }
-
-            pimpl->waiting_queue_.dequeue_full(fetched_inputs, fetched_counts) ;
-            pimpl->typing_queue_.dequeue_full(fetched_inputs, fetched_counts) ;
-            return true ;
+            input.sequence = 0 ;
+            return get_typed_input(input.command, input.count, mode, parse_count) ;
         }
 
         bool InputHub::enqueue(
             const CmdUnit::SPtr& unit,
-            std::uint16_t prefix_count) {
-            pimpl->waiting_queue_.enqueue(unit, prefix_count) ;
+            std::uint16_t prefix_count,
+            SequenceId sequence) {
+            pimpl->waiting_queue_.enqueue(unit, prefix_count, sequence) ;
             return true ;
         }
 
-        bool InputHub::enqueue_mapped(
-                const CmdUnit::SPtr& input,
-                std::uint16_t prefix_count,
-                Mode mode) {
+        void InputHub::enqueue_mapped(QueuedInput& entry, Mode mode) {
+            const auto& input = entry.command ;
             auto solver = get_solver(mode) ;
             if(mode == Mode::GUI_NORMAL && InputGate::get_instance().mouseless_enabled()
                     && input->size() == 1 && (input->is_containing(KEYCODE_ESC)
@@ -257,7 +221,7 @@ namespace vind
                 solver->reset_state() ;
             }
             if(map_cmd.empty()) {
-                return false ;
+                return ;
             }
 
             // Update states of a solver using the solved mapping.
@@ -268,48 +232,49 @@ namespace vind
                 }
             }
 
+            if(entry.sequence == 0) {
+                entry.sequence = new_sequence() ;
+            }
             if(map_cmd.size() == 1) {
                 // For commands consisting of single command unit,
                 // it is more efficient to repeat using an internal counter.
-                pimpl->waiting_queue_.enqueue(map_cmd.front(), prefix_count) ;
-                return true ;
+                enqueue(map_cmd.front(), entry.count, entry.sequence) ;
+                return ;
             }
 
             // For commands consisting of the multiple unit,
             // assume the count as one and add multiple commands with a count of one.
-            std::vector<std::uint16_t> counts(map_cmd.size(), 1) ;
-            for(std::uint16_t i = 0 ; i < prefix_count ; i ++) {
-                pimpl->waiting_queue_.enqueue_full(map_cmd, counts) ;
+            for(std::uint16_t i = 0 ; i < entry.count ; i ++) {
+                for(const auto& command : map_cmd) {
+                    enqueue(command, 1, entry.sequence) ;
+                }
             }
-            return true ;
         }
 
         bool InputHub::pull_input(
-                CmdUnit::SPtr& fetched_input,
-                std::uint16_t& fetched_count,
+                QueuedInput& input,
                 Mode mode,
                 bool parse_count) {
-            if(!fetch_input(
-                    fetched_input, fetched_count, mode, parse_count)) {
+            if(!fetch_input(input, mode, parse_count)) {
                 return false ;
             }
-            enqueue_mapped(fetched_input, fetched_count, mode) ;
+            enqueue_mapped(input, mode) ;
             return true ;
         }
 
-        bool InputHub::pull_all_inputs(
-                std::vector<CmdUnit::SPtr>& fetched_inputs,
-                std::vector<std::uint16_t>& fetched_counts,
-                Mode mode,
-                bool parse_count) {
-            if(!fetch_all_inputs(
-                    fetched_inputs, fetched_counts, mode, parse_count)) {
-                return false ;
+        bool InputHub::map_pending_inputs(Mode mode) {
+            if(is_empty_queue()) {
+                QueuedInput input ;
+                return pull_input(input, mode) ;
             }
 
-            for(std::size_t i = 0 ; i < fetched_inputs.size() ; i ++) {
-                enqueue_mapped(
-                    fetched_inputs[i], fetched_counts[i], mode) ;
+            std::vector<QueuedInput> inputs ;
+            QueuedInput input ;
+            while(pimpl->waiting_queue_.dequeue(input) || pimpl->typing_queue_.dequeue(input)) {
+                inputs.push_back(std::move(input)) ;
+            }
+            for(auto& queued : inputs) {
+                enqueue_mapped(queued, mode) ;
             }
             return true ;
         }

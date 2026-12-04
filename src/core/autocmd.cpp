@@ -307,16 +307,18 @@ namespace vind
 
             // Execute the matched sequential commands
             if(!pat_indices.empty()) {
+                auto& input = core::InputHub::get_instance() ;
                 for(auto patidx : pat_indices) {
                     for(const auto& cmd : evt.get_sequential_command(patidx)) {
+                        const auto sequence = input.new_sequence() ;
                         for(const auto& unit : cmd) {
                             if(unit->empty()) {
                                 // Function
-                                core::InputHub::get_instance().enqueue(unit, 1) ;
+                                input.enqueue(unit, 1, sequence) ;
                             }
                             else {
                                 // Keycode
-                                core::InputHub::get_instance().do_typing(unit) ;
+                                input.do_typing(unit, sequence) ;
                             }
                         }
                     }

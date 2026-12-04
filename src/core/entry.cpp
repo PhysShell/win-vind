@@ -362,8 +362,9 @@ namespace vind
                     std::string cmd_request(reinterpret_cast<const char*>(data.get())) ;
                     if(!cmd_request.empty()) {
                         auto request_inputs = parse_command(cmd_request) ;
+                        const auto sequence = ihub.new_sequence() ;
                         for(auto input : request_inputs) {
-                            ihub.do_typing(input) ;
+                            ihub.do_typing(input, sequence) ;
                         }
 
                         for(auto input : request_inputs) {
@@ -372,7 +373,7 @@ namespace vind
                             auto result = input->execute(1) ;
                             handle_system_call(result) ;
                             if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
-                                ihub.clear_queue() ;
+                                ihub.cancel_sequence(sequence) ;
                                 break ;
                             }
                         }
@@ -390,13 +391,12 @@ namespace vind
             }
 
             do {
-                CmdUnit::SPtr input ;
-                std::uint16_t count = 0 ;
-                if(!ihub.pull_input(input, count)) {
+                InputHub::QueuedInput input ;
+                if(!ihub.pull_input(input)) {
                     if(settable.get("showcmd").get<bool>()) {
-                        if(count > 0) {
+                        if(input.count > 0) {
                             opt::VCmdLine::reset() ;
-                            opt::VCmdLine::print(opt::StaticMessage(std::to_string(count))) ;
+                            opt::VCmdLine::print(opt::StaticMessage(std::to_string(input.count))) ;
                         }
                     }
                     continue ;
@@ -415,7 +415,7 @@ namespace vind
                             break ;
                         }
                         std::stringstream ss ;
-                        ss << count ;
+                        ss << input.count ;
 
                         auto cmd = matcher->get_command() ;
                         auto end_itr = cmd.begin() + hist_size ;
@@ -428,10 +428,10 @@ namespace vind
                     }
                 }
 
-                auto result = input->execute(count) ;
+                auto result = input.command->execute(input.count) ;
                 handle_system_call(result) ;
                 if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
-                    ihub.clear_queue() ;
+                    ihub.cancel_sequence(input.sequence) ;
                 }
 
                 // correct the state to avoid cases that a virtual key
