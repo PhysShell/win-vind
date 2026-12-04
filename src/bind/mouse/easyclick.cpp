@@ -127,9 +127,9 @@ namespace
             return false ;
         }
 
-        // enumerate all window owned by the foreground window process.
+        // Legacy hints also include window centers from the same process.
         DWORD procid ;
-        if(GetWindowThreadProcessId(hwnd, &procid)) {
+        if(!settable.get("mouseless").get<bool>() && GetWindowThreadProcessId(hwnd, &procid)) {
             ProcessScanInfo psinfo{procid, positions} ;
             if(!EnumWindows(EnumerateAllThread, reinterpret_cast<LPARAM>(&psinfo))) {
                 throw RUNTIME_EXCEPT("Failed to scan for threads in the same process.") ;
