@@ -26,6 +26,7 @@ namespace vind
                     LONG font_weight,
                     const std::string& face_name,
                     bool enable_double_buffering=false) ;
+            explicit ScreenTextRenderer(HDC target) ;
             virtual ~ScreenTextRenderer() noexcept ;
 
             void set_font(
@@ -53,6 +54,12 @@ namespace vind
                     const std::string& str,
                     const Point2D& pos,
                     int extra=0) ;
+
+            void draw(
+                    const std::string& str,
+                    const Point2D& pos,
+                    int extra,
+                    float scale) ;
 
             void refresh() ; //call it per a one drawing cycle.
 

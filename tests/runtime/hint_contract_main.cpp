@@ -29,6 +29,7 @@ namespace {
         int target_count = 3 ;
         int click = 0 ;
         bool provider_error = false ;
+        bool send_f15 = false ;
     } ;
 
     Scenario scenario ;
@@ -40,12 +41,14 @@ namespace {
     int refreshes = 0 ;
     int scans = 0 ;
     bool latin_layout = true ;
+    bool f15_passed = false ;
 
     Scenario make_scenario(const std::string& name) {
         Scenario result ;
-        if(name == "profile-navigation" || name == "profile-return-insert") {
+        if(name == "profile-navigation" || name == "profile-return-insert" || name == "profile-f15-hint") {
             result.keys = {KEYCODE_S} ;
             result.click = MOUSEEVENTF_LEFTDOWN ;
+            result.send_f15 = name == "profile-f15-hint" ;
         }
         else if(name == "profile-f-cancel" || name == "profile-i-cancel") {
             result.keys = {name == "profile-f-cancel" ? KEYCODE_F : KEYCODE_I} ;
@@ -73,6 +76,7 @@ namespace {
             if(name == "window-escape") result.command.insert(0, "<switch_window>") ;
             if(name == "all-escape") result.command = "<easyclick_all><click_left>" ;
             if(name == "grid-escape") result.command = "<gridmove><click_left>" ;
+            if(name == "queue-cli-deferred") result.command = "<easyclick><f12><click_left>" ;
         }
         return result ;
     }
@@ -149,6 +153,28 @@ namespace {
             && *end.front() == core::CmdUnitSet{KEYCODE_CTRL, KEYCODE_END}
             && window.front()->id() == window_command->id() ;
     }
+
+    bool check_modifier_release() {
+        auto& gate = core::InputGate::get_instance() ;
+        for(auto modifier : {KEYCODE_LCTRL, KEYCODE_RCTRL, KEYCODE_LALT, KEYCODE_RWIN}) {
+            if(!hook_passes(modifier, true) || !hook_passes(modifier, false, true)
+                    || !hook_passes(modifier, true, true)
+                    || !hook_passes(KEYCODE_E, true) || gate.is_pressed(KEYCODE_E)
+                    || !hook_passes(modifier, false) || !hook_passes(KEYCODE_E, false)
+                    || !hook_passes(KEYCODE_F15, true, true)
+                    || !hook_passes(KEYCODE_F15, false, true)) {
+                std::cout << "Modifier chord did not pass for VK " << static_cast<int>(modifier) << '\n' ;
+                return false ;
+            }
+            if(hook_passes(KEYCODE_F, true) || !gate.is_pressed(KEYCODE_F)
+                    || hook_passes(KEYCODE_F, false) || gate.is_pressed(KEYCODE_F)) {
+                std::cout << "Navigation key still passed after physical release of VK "
+                    << static_cast<int>(modifier) << '\n' ;
+                return false ;
+            }
+        }
+        return true ;
+    }
 }
 
 bool fixture_scan(std::vector<util::Point2D>& points) {
@@ -165,6 +191,12 @@ bool fixture_scan(std::vector<util::Point2D>& points) {
 bool fixture_key(core::CmdUnit::SPtr& input, std::uint16_t& count) {
     if(!core::InputGate::get_instance().is_absorbed() || scenario.keys.empty()) {
         return false ;
+    }
+    if(scenario.send_f15) {
+        auto& gate = core::InputGate::get_instance() ;
+        f15_passed = hook_passes(KEYCODE_F15, true, true)
+            && hook_passes(KEYCODE_F15, false, true) && !gate.is_pressed(KEYCODE_F15) ;
+        scenario.send_f15 = false ;
     }
     Sleep(45) ;
     input = std::make_shared<core::CmdUnit>(core::CmdUnitSet{scenario.keys.front()}) ;
@@ -252,6 +284,11 @@ int main(int argc, char** argv) {
             std::cout << "FAIL " << name << ": ScrollLock did not enter Navigation\n" ;
             return 1 ;
         }
+        if(name == "profile-modifier-release") {
+            const auto passed = check_modifier_release() ;
+            std::cout << (passed ? "PASS " : "FAIL ") << name << '\n' ;
+            return passed ? 0 : 1 ;
+        }
         if(name == "profile-motion") {
             auto passed = check_profile_motion(*hub.get_solver(core::Mode::GUI_NORMAL)) ;
             hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_G})) ;
@@ -268,15 +305,25 @@ int main(int argc, char** argv) {
         bind::search_func(std::string("gridmove"))->reconstruct() ;
     }
 
-    if(name == "mapped-escape") {
+    if(name == "mapped-escape" || name == "queue-mapped-independent") {
         hub.add_noremap("<f12>", scenario.command, core::Mode::INSERT) ;
+        if(name == "queue-mapped-independent") {
+            hub.add_noremap("<f11>", "<click_right><click_left>", core::Mode::INSERT) ;
+        }
         hub.apply_mapping(core::Mode::INSERT) ;
         hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_F12})) ;
+        if(name == "queue-mapped-independent") {
+            hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_F11})) ;
+        }
     }
     else if(!profile) {
-        if(name == "queue-independent") {
+        if(name == "queue-independent" || name == "queue-cli-deferred") {
             for(const auto& command : core::parse_command("<click_right>")) {
                 hub.enqueue(command, 1) ;
+            }
+            if(name == "queue-cli-deferred") {
+                hub.add_noremap("<f12>", "<click_left>", core::Mode::INSERT) ;
+                hub.apply_mapping(core::Mode::INSERT) ;
             }
         }
         core::VindEntry client([] {}, mapping_name) ;
@@ -284,7 +331,18 @@ int main(int argc, char** argv) {
     }
     entry.update() ;
 
-    if(name == "queue-independent") {
+    if(name == "queue-mapped-independent") {
+        const std::vector<int> expected{MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+                                        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP} ;
+        const bool passed = mouse_events == expected
+            && click_positions == std::vector<int>{20, 20, 20, 20} && scenario.keys.empty() ;
+        std::cout << (passed ? "PASS " : "FAIL ") << name
+            << ": expected independent right and left clicks, observed "
+            << mouse_events.size() << " mouse events\n" ;
+        return passed ? 0 : 1 ;
+    }
+
+    if(name == "queue-independent" || name == "queue-cli-deferred") {
         const bool passed = mouse_events == std::vector<int>{MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP}
             && click_positions == std::vector<int>{20, 20} && scenario.keys.empty() ;
         std::cout << (passed ? "PASS " : "FAIL ") << name
@@ -318,8 +376,9 @@ int main(int argc, char** argv) {
     const bool passed = mouse_events == expected_events && click_positions == expected_positions
         && gate.is_absorbed() == navigation && core::get_global_mode() == mode
         && (name == "window-escape" || refreshes >= expected_refreshes)
-        && (name != "backtrack" || restored_labels >= 2)
+        && (name != "backtrack" || restored_labels == 2)
         && (name != "window-escape" || (scans == 0 && !keyboard_state[KEYCODE_LALT]))
+        && (name != "profile-f15-hint" || f15_passed)
         && scenario.keys.empty() ;
     std::cout << (passed ? "PASS " : "FAIL ") << name
         << " mouse events=" << mouse_events.size() << " cursor-x=" << cursor_x

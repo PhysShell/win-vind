@@ -13,6 +13,8 @@ CASES = (
     "mapped-escape", "all-escape", "grid-escape", "atomic-left", "atomic-right",
     "profile-navigation", "profile-f-cancel", "profile-i-cancel",
     "profile-return-insert", "profile-shortcuts", "profile-motion",
+    "profile-modifier-release", "profile-f15-hint",
+    "queue-independent", "queue-mapped-independent", "queue-cli-deferred",
 )
 
 
@@ -67,10 +69,15 @@ def prepare(source, build, fixture):
     substitute(build, "util/screen_textrender.cpp",
                "pimpl->display_dc = util::create_display_dc() ;",
                "pimpl->display_dc.reset(CreateCompatibleDC(nullptr), util::delete_hdc) ;", "")
-    substitute(build, "bind/mouse/hinter.cpp", "painter_.draw(expand(text), points[i], 1) ;",
-               "fixture_draw(expand(text)) ;",
+    substitute(build, "bind/mouse/hinter.cpp", "painter_.draw(text, local, 1, scales_[i]) ;",
+               "(void)local ;\n                fixture_draw(text) ;",
                "#include <string>\nvoid fixture_draw(const std::string&) ;")
-    substitute(build, "bind/mouse/hinter.cpp", "painter_.refresh() ;", "", "")
+    substitute(build, "bind/mouse/hinter.cpp",
+               "if(!UpdateLayeredWindow(window_.get(), nullptr, &origin_, &size_, dc_.get(),\n"
+               "                                    &source, transparent_, nullptr, ULW_COLORKEY)) {",
+               "(void)source ;\n            if(!fixture_refresh()) {", "bool fixture_refresh() ;")
+    substitute(build, "bind/mouse/hinter.cpp", "ShowWindow(window_.get(), SW_SHOWNOACTIVATE) ;",
+               "", "")
 
     for filename in ("core/inputgate.hpp", "core/inputgate.cpp", "util/mouse.cpp"):
         path = build / "src" / filename
@@ -85,7 +92,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--cmake", default="cmake")
-    parser.add_argument("--case", action="append", choices=(*CASES, "queue-independent"))
+    parser.add_argument("--case", action="append", choices=CASES)
     args = parser.parse_args()
 
     workspace = Path(__file__).resolve().parents[2] / "build"
