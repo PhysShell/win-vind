@@ -138,7 +138,11 @@ namespace vind
                 Mode mode,
                 bool parse_count) {
             auto raw_input = InputGate::get_instance().pressed_list() ;
-            auto input = pimpl->typeemu_.lowlevel_to_typing(raw_input) ;
+            auto repeat = !InputGate::get_instance().mouseless_enabled() ||
+                (parse_count && !raw_input.is_containing(KEYCODE_F)
+                 && !raw_input.is_containing(KEYCODE_G)
+                 && !raw_input.is_containing(KEYCODE_I) && !raw_input.is_containing(KEYCODE_SCROLL)) ;
+            auto input = pimpl->typeemu_.lowlevel_to_typing(raw_input, repeat) ;
             if(!input) {
                 return false ;
             }
@@ -239,6 +243,12 @@ namespace vind
                 std::uint16_t prefix_count,
                 Mode mode) {
             auto solver = get_solver(mode) ;
+            if(mode == Mode::GUI_NORMAL && InputGate::get_instance().mouseless_enabled()
+                    && input->size() == 1 && (input->is_containing(KEYCODE_ESC)
+                    || input->is_containing(KEYCODE_SCROLL) || input->is_containing(KEYCODE_I))) {
+                solver->reset_state() ;
+                pimpl->count_.clear() ;
+            }
             auto map_cmd = solver->map_command_from(*input, false) ;
             if(solver->is_accepted_any() || solver->is_rejected_all()) {
                 if(!pimpl->count_.empty() && pimpl->count_.back() == ';') {

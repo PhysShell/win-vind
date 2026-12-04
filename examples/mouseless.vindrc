@@ -1,0 +1,4 @@
+version mouseless
+
+" Uncomment to resume typing after a successful hint.
+" set mouseless_hint_insert

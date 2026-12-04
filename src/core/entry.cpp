@@ -302,6 +302,7 @@ namespace vind
             InputHub::get_instance().apply_mapping() ;
 
             auto& settable = SetTable::get_instance() ;
+            InputGate::get_instance().enable_mouseless(settable.get("mouseless").get<bool>()) ;
             for(auto& opt : opt::all_global_options()) {
                 if(settable.get(opt->name()).get<bool>()) {
                     opt->enable() ;

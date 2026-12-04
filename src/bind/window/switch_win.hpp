@@ -28,6 +28,17 @@ namespace vind
                 return true ;
             }
         } ;
+
+        class HintWindow : public BindedFuncFlex<HintWindow> {
+        private:
+            struct Impl ;
+            std::unique_ptr<Impl> pimpl ;
+
+        public:
+            explicit HintWindow() ;
+            ~HintWindow() noexcept override ;
+            SystemCall sprocess(std::uint16_t count, const std::string& args) ;
+        } ;
     }
 }
 

@@ -15,7 +15,8 @@ namespace vind
                 std::size_t target_count,
                 std::vector<Hint>& hint_codes,
                 std::vector<std::string>& hint_labels,
-                const std::string& hintkeys) {
+                const std::string& hintkeys,
+                bool physical_letters) {
             hint_codes.resize(target_count) ;
             hint_labels.resize(target_count) ;
             if(target_count == 0) {
@@ -23,8 +24,22 @@ namespace vind
             }
 
             std::unordered_set<KeyCode> alphabet ;
+            std::vector<KeyCode> keys ;
+            keys.reserve(hintkeys.size()) ;
             for(auto key : hintkeys) {
-                alphabet.insert(KeyCode{key}) ;
+                KeyCode code ;
+                if(physical_letters) {
+                    auto letter = util::A2a(key) ;
+                    if(letter < 'a' || letter > 'z' || letter == 'f' || letter == 'i') {
+                        throw std::runtime_error("Mouseless hint keys must be A-Z, excluding F and I.") ;
+                    }
+                    code = KeyCode{static_cast<unsigned char>(KEYCODE_A + letter - 'a')} ;
+                }
+                else {
+                    code = KeyCode{key} ;
+                }
+                alphabet.insert(code) ;
+                keys.push_back(code) ;
             }
             if(alphabet.size() != hintkeys.size() || alphabet.empty()
                     || (alphabet.size() == 1 && target_count > 1)) {
@@ -49,9 +64,8 @@ namespace vind
 
                 std::string str ;
                 for(int j = hint_length - 1 ; j >= 0; j --) {
-                    auto c = hintkeys[indices[j]] ;
-                    hint_codes[i].emplace_back(c) ;
-                    hint_labels[i] += util::a2A(c) ;
+                    hint_codes[i].push_back(keys[indices[j]]) ;
+                    hint_labels[i] += util::a2A(hintkeys[indices[j]]) ;
                 }
             }
         }

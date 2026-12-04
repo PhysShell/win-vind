@@ -1,5 +1,6 @@
 #include "hinter.hpp"
 
+#include "bind/mode/change_mode.hpp"
 #include "util/color.hpp"
 #include "util/point2d.hpp"
 #include "util/screen_textrender.hpp"
@@ -13,7 +14,9 @@
 #include "core/inputhub.hpp"
 #include "core/keycode.hpp"
 #include "core/keycodedef.hpp"
+#include "core/settable.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -159,6 +162,14 @@ namespace vind
                 return std::nullopt ;
             }
             auto& ihub = core::InputHub::get_instance() ;
+            auto& gate = core::InputGate::get_instance() ;
+            auto mouseless = gate.mouseless_enabled() ;
+            std::vector<core::KeyCode> held_keys ;
+            if(mouseless) {
+                auto pressed = gate.pressed_list() ;
+                held_keys.assign(pressed.begin(), pressed.end()) ;
+            }
+            bool insert_after_cancel = false ;
 
             // If this function was called in insert/resident,
             // this instance absorbs key messages within its scope.
@@ -183,6 +194,9 @@ namespace vind
                     if(!pimpl->bg_.update()) {
                         continue ;
                     }
+                    held_keys.erase(std::remove_if(held_keys.begin(), held_keys.end(), [&gate](auto key) {
+                        return !gate.is_really_pressed(key) ;
+                    }), held_keys.end()) ;
 
                     // To use combined macros like <easyclick><click_left>,
                     // get the keys from the input queue rather than the mapped queue.
@@ -192,10 +206,25 @@ namespace vind
                             inputs, count, core::get_global_mode(), false)) {
                         continue ;
                     }
+                    if(std::any_of(held_keys.begin(), held_keys.end(), [&inputs](auto key) {
+                        return inputs->is_containing(key) ;
+                    })) {
+                        continue ;
+                    }
 
                     if(inputs->is_containing(KEYCODE_ESC)
                             || inputs->is_containing(KEYCODE_ENTER)) {
                         break ;
+                    }
+                    if(mouseless && inputs->size() == 1) {
+                        if(inputs->is_containing(KEYCODE_I) || inputs->is_containing(KEYCODE_SCROLL)) {
+                            insert_after_cancel = true ;
+                            break ;
+                        }
+                        if(inputs->is_containing(KEYCODE_F)) {
+                            gate.suppress_mouseless_release(KEYCODE_F) ;
+                            break ;
+                        }
                     }
 
                     if(inputs->is_containing(KEYCODE_BKSPACE)) {
@@ -278,6 +307,9 @@ namespace vind
                 }
                 throw ;
             }
+            if(insert_after_cancel) {
+                ToInsert::sprocess(1, "") ;
+            }
             return selected ;
         }
 
@@ -294,7 +326,17 @@ namespace vind
             if(click) {
                 click(1, "") ;
             }
+            finish_selection() ;
             return SystemCall::SUCCEEDED ;
+        }
+
+        void Hinter::finish_selection() {
+            auto& settings = core::SetTable::get_instance() ;
+            if(core::InputGate::get_instance().mouseless_enabled()
+                    && core::get_global_mode() == core::Mode::GUI_NORMAL
+                    && settings.get("mouseless_hint_insert").get<bool>()) {
+                ToInsert::sprocess(1, "") ;
+            }
         }
 
         void Hinter::set_style(

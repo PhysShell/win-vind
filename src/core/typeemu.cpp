@@ -34,7 +34,8 @@ namespace vind
             return *this ;
         }
 
-        CmdUnit::SPtr TypingEmulator::lowlevel_to_typing(const CmdUnit& raw_cmdunit) {
+        CmdUnit::SPtr TypingEmulator::lowlevel_to_typing(
+                const CmdUnit& raw_cmdunit, bool allow_repeat) {
             if(raw_cmdunit.empty()) {
                 pimpl->prev_cmdunit_ = raw_cmdunit ;
                 pimpl->ksr_.reset() ;
@@ -42,7 +43,7 @@ namespace vind
             }
 
             if(raw_cmdunit == pimpl->prev_cmdunit_) {
-                if(!pimpl->ksr_.is_passed()) {
+                if(!allow_repeat || !pimpl->ksr_.is_passed()) {
                     return nullptr ;
                 }
                 return std::make_shared<CmdUnit>(raw_cmdunit) ;

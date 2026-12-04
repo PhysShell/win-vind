@@ -45,6 +45,8 @@ namespace vind
                 std::vector<core::CmdMatcher>& matchers,
                 HintClick click) ;
 
+            static void finish_selection() ;
+
             void set_style(
                 const std::string& font_color,
                 const std::string& bg_color,

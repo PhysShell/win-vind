@@ -194,7 +194,8 @@ namespace vind
             std::vector<std::string> hint_texts ;
             core::assign_identifier_hints(
                 points.size(), hints, hint_texts,
-                settable.get("hintkeys").get<std::string>()) ;
+                settable.get("hintkeys").get<std::string>(),
+                settable.get("mouseless").get<bool>()) ;
 
             std::vector<core::CmdMatcher> matchers{} ;
             for(const auto& hint : hints) {
@@ -342,7 +343,8 @@ namespace vind
             std::vector<std::string> hint_texts ;
             core::assign_identifier_hints(
                 points.size(), hints, hint_texts,
-                settable.get("hintkeys").get<std::string>()) ;
+                settable.get("hintkeys").get<std::string>(),
+                settable.get("mouseless").get<bool>()) ;
 
             std::vector<core::CmdMatcher> matchers{} ;
             for(const auto& hint : hints) {

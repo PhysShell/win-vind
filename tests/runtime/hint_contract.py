@@ -11,6 +11,8 @@ CASES = (
     "selected", "escape", "empty-backspace", "backtrack", "invalid",
     "enter", "no-targets", "uia-error", "retry", "window-escape",
     "mapped-escape", "all-escape", "grid-escape", "atomic-left", "atomic-right",
+    "profile-navigation", "profile-f-cancel", "profile-i-cancel",
+    "profile-return-insert", "profile-shortcuts", "profile-motion",
 )
 
 
@@ -49,6 +51,9 @@ def prepare(source, build, fixture):
                "return true ;", "")
     substitute(build, "core/inputgate.cpp", "GetAsyncKeyState(key.to_code())",
                "fixture_async_key(key.to_code())", "short fixture_async_key(int) ;")
+    substitute(build, "core/inputgate.hpp",
+               "            static LRESULT CALLBACK hook_proc(",
+               "        public:\n            static LRESULT CALLBACK hook_proc(", "")
     path = build / "src/core/keycode.cpp"
     text = path.read_text(encoding="utf-8")
     if "VkKeyScanW(" not in text:

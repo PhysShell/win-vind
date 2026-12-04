@@ -222,6 +222,7 @@ namespace vind
                 SwitchVDesktop2Left::create(),
                 SwitchVDesktop2Right::create(),
                 SwitchWindow::create(),
+                HintWindow::create(),
                 TaskView::create(),
                 TeleportOverVDesktop::create(),
                 ToCommand::create(),

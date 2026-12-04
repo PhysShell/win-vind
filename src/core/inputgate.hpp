@@ -62,7 +62,9 @@ namespace vind
 
             void uninstall_hook() noexcept ;
 
-            void reconstruct() ;
+            void enable_mouseless(bool enabled) noexcept ;
+            bool mouseless_enabled() const noexcept ;
+            void suppress_mouseless_release(KeyCode key) noexcept ;
 
             void refresh_toggle_state() ;
 

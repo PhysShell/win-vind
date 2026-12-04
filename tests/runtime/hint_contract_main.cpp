@@ -1,14 +1,18 @@
 #include "bind/bindinglist.hpp"
+#include "bind/syscmd/source.hpp"
 #include "core/cmdunit.hpp"
 #include "core/entry.hpp"
 #include "core/inputgate.hpp"
 #include "core/inputhub.hpp"
+#include "core/mapsolver.hpp"
+#include "core/path.hpp"
 #include "core/settable.hpp"
 #include "util/point2d.hpp"
 
 #include <atomic>
 #include <array>
 #include <deque>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -34,10 +38,18 @@ namespace {
     std::atomic<int> restored_labels = 0 ;
     int refreshes = 0 ;
     int scans = 0 ;
+    bool latin_layout = true ;
 
     Scenario make_scenario(const std::string& name) {
         Scenario result ;
-        if(name == "selected" || name == "atomic-left" || name == "atomic-right") {
+        if(name == "profile-navigation" || name == "profile-return-insert") {
+            result.keys = {KEYCODE_S} ;
+            result.click = MOUSEEVENTF_LEFTDOWN ;
+        }
+        else if(name == "profile-f-cancel" || name == "profile-i-cancel") {
+            result.keys = {name == "profile-f-cancel" ? KEYCODE_F : KEYCODE_I} ;
+        }
+        else if(name == "selected" || name == "atomic-left" || name == "atomic-right") {
             result.keys = {KEYCODE_A, KEYCODE_B} ;
             result.click = name == "atomic-right" ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN ;
             if(name != "selected") {
@@ -62,6 +74,79 @@ namespace {
             if(name == "grid-escape") result.command = "<gridmove><click_left>" ;
         }
         return result ;
+    }
+
+    bool hook_passes(unsigned char code, bool pressed, bool injected=false) {
+        KBDLLHOOKSTRUCT key{} ;
+        key.vkCode = code ;
+        key.flags = injected ? LLKHF_INJECTED : 0 ;
+        const auto msg = pressed ? WM_KEYDOWN : WM_KEYUP ;
+        return core::InputGate::hook_proc(HC_ACTION, msg, reinterpret_cast<LPARAM>(&key)) == 0 ;
+    }
+
+    bool check_shortcuts() {
+        auto& gate = core::InputGate::get_instance() ;
+        gate.absorb() ;
+        if(!hook_passes(VK_CAPITAL, true) || !hook_passes(VK_CAPITAL, false)
+                || !hook_passes(KEYCODE_RCTRL, true) || !hook_passes(KEYCODE_RCTRL, false)
+                || !hook_passes(KEYCODE_RWIN, true) || !hook_passes(KEYCODE_RWIN, false)
+                || !hook_passes(KEYCODE_LALT, true, true)
+                || !hook_passes(KEYCODE_LSHIFT, true, true)
+                || !hook_passes(KEYCODE_LSHIFT, false, true)
+                || !hook_passes(KEYCODE_LALT, false, true)
+                || !hook_passes(KEYCODE_LCTRL, true, true)) {
+            return false ;
+        }
+        const auto passes_chord_key = [&gate](auto key) {
+            return hook_passes(key, true) && !gate.is_pressed(key) && hook_passes(key, false) ;
+        } ;
+        if(!passes_chord_key(KEYCODE_SPACE) || !passes_chord_key(KEYCODE_E)
+                || !hook_passes(KEYCODE_LALT, true)) {
+            return false ;
+        }
+        for(auto key : {KEYCODE_SPACE, KEYCODE_E, KEYCODE_F, KEYCODE_1, KEYCODE_2, KEYCODE_3}) {
+            if(!passes_chord_key(key)) {
+                return false ;
+            }
+        }
+        return hook_passes(KEYCODE_LALT, false)
+            && hook_passes(KEYCODE_LCTRL, false, true)
+            && hook_passes(KEYCODE_LSHIFT, true)
+            && hook_passes(KEYCODE_LCTRL, true)
+            && passes_chord_key(KEYCODE_T)
+            && hook_passes(KEYCODE_LALT, true)
+            && hook_passes(KEYCODE_T, true)
+            && hook_passes(KEYCODE_LALT, false)
+            && hook_passes(KEYCODE_LCTRL, false)
+            && hook_passes(KEYCODE_LSHIFT, false)
+            && hook_passes(KEYCODE_T, false)
+            && hook_passes(KEYCODE_F15, true, true)
+            && hook_passes(KEYCODE_F15, false, true)
+            && !gate.is_pressed(KEYCODE_F15)
+            && !hook_passes(KEYCODE_F, true)
+            && gate.is_pressed(KEYCODE_F)
+            && !hook_passes(KEYCODE_F, false)
+            && !gate.is_pressed(KEYCODE_F) ;
+    }
+
+    bool check_profile_motion(core::MapSolver& solver) {
+        const core::CmdUnit lower_g{KEYCODE_G} ;
+        const core::CmdUnit upper_g{KEYCODE_SHIFT, KEYCODE_G} ;
+        if(!solver.map_command_from(lower_g).empty()
+                || !hook_passes(KEYCODE_F15, true, true)
+                || !hook_passes(KEYCODE_F15, false, true)) {
+            return false ;
+        }
+        auto beginning = solver.map_command_from(lower_g) ;
+        auto end = solver.map_command_from(upper_g) ;
+        auto window = solver.map_command_from(core::CmdUnit{KEYCODE_S}) ;
+        auto window_command = bind::search_func(std::string("hint_window")) ;
+        return beginning.size() == 1 && end.size() == 1 && window.size() == 1
+            && std::dynamic_pointer_cast<core::ExternalCmdUnit>(beginning.front())
+            && *beginning.front() == core::CmdUnitSet{KEYCODE_CTRL, KEYCODE_HOME}
+            && std::dynamic_pointer_cast<core::ExternalCmdUnit>(end.front())
+            && *end.front() == core::CmdUnitSet{KEYCODE_CTRL, KEYCODE_END}
+            && window.front()->id() == window_command->id() ;
     }
 }
 
@@ -105,10 +190,10 @@ void fixture_draw(const std::string& label) {
 
 SHORT fixture_key_scan(WCHAR character) {
     if(character >= L'a' && character <= L'z') {
-        return static_cast<SHORT>(character - L'a' + L'A') ;
+        return latin_layout ? static_cast<SHORT>(character - L'a' + L'A') : -1 ;
     }
     if(character >= L'A' && character <= L'Z') {
-        return static_cast<SHORT>(0x100 | character) ;
+        return latin_layout ? static_cast<SHORT>(0x100 | character) : -1 ;
     }
     return VkKeyScanW(character) ;
 }
@@ -133,6 +218,7 @@ short fixture_async_key(int key) {
 int main(int argc, char** argv) {
     const std::string name = argc == 2 ? argv[1] : "" ;
     scenario = make_scenario(name) ;
+    const auto profile = name.compare(0, 8, "profile-") == 0 ;
     bind::all_global_binded_funcs() ;
     auto& gate = core::InputGate::get_instance() ;
     gate.unabsorb() ;
@@ -141,18 +227,52 @@ int main(int argc, char** argv) {
     settings.set("showcmd", false) ;
     const auto mapping_name = "win-vind-hint-fixture-" + std::to_string(GetCurrentProcessId()) ;
     core::VindEntry entry([] {}, mapping_name) ;
+    auto& hub = core::InputHub::get_instance() ;
+
+    if(profile) {
+        latin_layout = false ;
+        settings.set("mouseless_hint_insert", name == "profile-return-insert") ;
+        std::ofstream(core::RC()) << "version mouseless\n" ;
+        bind::Source::sprocess(1, "") ;
+        gate.enable_mouseless(settings.get("mouseless").get<bool>()) ;
+        if(!gate.mouseless_enabled() || !hook_passes(KEYCODE_F, true)
+                || !hook_passes(KEYCODE_F, false)) {
+            std::cout << "FAIL " << name << ": did not load profile in Insert\n" ;
+            return 1 ;
+        }
+        if(name == "profile-shortcuts") {
+            const auto passed = check_shortcuts() ;
+            std::cout << (passed ? "PASS " : "FAIL ") << name << '\n' ;
+            return passed ? 0 : 1 ;
+        }
+        hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_SCROLL})) ;
+        entry.update() ;
+        if(core::get_global_mode() != core::Mode::GUI_NORMAL) {
+            std::cout << "FAIL " << name << ": ScrollLock did not enter Navigation\n" ;
+            return 1 ;
+        }
+        if(name == "profile-motion") {
+            auto passed = check_profile_motion(*hub.get_solver(core::Mode::GUI_NORMAL)) ;
+            hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_G})) ;
+            hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_ESC})) ;
+            entry.update() ;
+            passed = passed && core::get_global_mode() == core::Mode::INSERT && !gate.is_absorbed() ;
+            std::cout << (passed ? "PASS " : "FAIL ") << name << '\n' ;
+            return passed ? 0 : 1 ;
+        }
+        hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_F})) ;
+    }
 
     if(name == "grid-escape") {
         bind::search_func(std::string("gridmove"))->reconstruct() ;
     }
 
     if(name == "mapped-escape") {
-        auto& hub = core::InputHub::get_instance() ;
         hub.add_noremap("<f12>", scenario.command, core::Mode::INSERT) ;
         hub.apply_mapping(core::Mode::INSERT) ;
         hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_F12})) ;
     }
-    else {
+    else if(!profile) {
         core::VindEntry client([] {}, mapping_name) ;
         client.send_command_request(scenario.command) ;
     }
@@ -178,8 +298,11 @@ int main(int argc, char** argv) {
         ? std::vector<int>{expected_x, expected_x}
         : std::vector<int>{} ;
     const auto expected_refreshes = name == "backtrack" ? 4 : (scenario.target_count ? 1 : 0) ;
+    const auto navigation = profile && name != "profile-i-cancel" && name != "profile-return-insert" ;
+    const auto mode = navigation ? core::Mode::GUI_NORMAL : core::Mode::INSERT ;
     const bool passed = mouse_events == expected_events && click_positions == expected_positions
-        && !gate.is_absorbed() && (name == "window-escape" || refreshes >= expected_refreshes)
+        && gate.is_absorbed() == navigation && core::get_global_mode() == mode
+        && (name == "window-escape" || refreshes >= expected_refreshes)
         && (name != "backtrack" || restored_labels >= 2)
         && (name != "window-escape" || (scans == 0 && !keyboard_state[KEYCODE_LALT]))
         && scenario.keys.empty() ;

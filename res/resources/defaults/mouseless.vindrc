@@ -1,0 +1,23 @@
+" Select this profile with 'version mouseless' in your .vindrc.
+set mouseless
+set initmode=i
+set hintkeys=asdghjklqwertyupzxcvbnm
+
+inoremap <scroll> <to_gui_normal>
+rnoremap <scroll> <to_gui_normal>
+gnnoremap <scroll> <to_insert>
+gnnoremap <esc> <to_insert>
+gnnoremap <vk_i> <to_insert>
+
+gnnoremap <vk_f> <easyclick_left>
+gnnoremap <vk_b> <easyclick_all_left>
+gnnoremap <vk_r> <easyclick_right>
+gnnoremap <vk_s> <hint_window>
+gnnoremap <vk_m> <gridmove_left>
+
+gnnoremap <vk_j> <scroll_down>
+gnnoremap <vk_k> <scroll_up>
+gnnoremap <vk_d> <scroll_down_halfpage>
+gnnoremap <vk_u> <scroll_up_halfpage>
+gnnoremap <vk_g><vk_g> {<ctrl-home>}
+gnnoremap <shift-vk_g> {<ctrl-end>}

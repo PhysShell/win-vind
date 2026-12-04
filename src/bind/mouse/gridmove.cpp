@@ -105,6 +105,7 @@ namespace vind
                 std::vector<std::string>& hint_texts) {
             auto& settable = core::SetTable::get_instance() ;
             const auto hintkeys = settable.get("hintkeys").get<std::string>() ;
+            const auto physical_letters = settable.get("mouseless").get<bool>() ;
 
             auto monitors = util::get_all_monitor_metrics() ;
 
@@ -112,14 +113,14 @@ namespace vind
             std::vector<core::Hint> m_hints ;
             std::vector<std::string> m_hint_texts ;
             core::assign_identifier_hints(
-                monitors.size(), m_hints, m_hint_texts, hintkeys) ;
+                monitors.size(), m_hints, m_hint_texts, hintkeys, physical_letters) ;
 
             // Assign hints for grid cells of each monitor.
             std::vector<core::Hint> c_hints ;
             std::vector<std::string> c_hint_texts ;
             auto cell_nums = static_cast<std::size_t>(grid_h_ * grid_w_) ;
             core::assign_identifier_hints(
-                cell_nums, c_hints, c_hint_texts, hintkeys) ;
+                cell_nums, c_hints, c_hint_texts, hintkeys, physical_letters) ;
 
             for(std::size_t mi = 0 ; mi < monitors.size() ; mi ++) {
                 const auto& rect = monitors[mi].rect ;
