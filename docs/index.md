@@ -51,9 +51,9 @@ set easyclick_fontcolor=34495E
 imap <capslock> {<ctrl>}
 
 " Define useful shortcuts
-inoremap <ctrl-shift-f> <easyclick><click_left>
-inoremap <ctrl-shift-m> <gridmove><click_left>
-inoremap <ctrl-shift-s> <switch_window><easyclick><click_left>
+inoremap <ctrl-shift-f> <easyclick_left>
+inoremap <ctrl-shift-m> <gridmove_left>
+inoremap <ctrl-shift-s> <switch_window><easyclick_left>
 
 " Register application launchers
 noremap <ctrl-1> :! gvim<cr>

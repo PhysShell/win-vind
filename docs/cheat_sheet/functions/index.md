@@ -507,8 +507,12 @@ Move the mouse cursor down.
 ### **`<easyclick>`**
 Move a cursor using hints on the UI objects without clicking.
 
+Use `<easyclick_left>`, `<easyclick_right>`, or `<easyclick_mid>` to move and click once as soon as a hint matches.
+Escape, Enter, Backspace on an empty hint, and input that rejects every hint end the picker without clicking.
+When a picker ends without a selection, win-vind stops the rest of the command sequence, including in existing mappings that use `<easyclick><click_left>`.
+
 > **Note:**
-> In versions prior to 5.1.0, there where commands `<easy_click_left>`, `<easy_click_right>`, `<easy_click_mid>`, and `<easy_click_hover>`, which have been merged into `<easyclick>`. For compatibility, the previous commands are automatically replaced by the following.
+> For compatibility, win-vind translates the old command names in configuration files as shown below.
 > <table>
 > <tr>
 >   <th>Conventional Name</th>
@@ -516,15 +520,15 @@ Move a cursor using hints on the UI objects without clicking.
 > </tr>
 > <tr>
 >   <td><code>&lt;easy_click_left&gt;</code></td>
->   <td><code>&lt;easyclick&gt;&lt;click_left&gt;</code></td>
+>   <td><code>&lt;easyclick_left&gt;</code></td>
 > </tr>
 > <tr>
 >   <td><code>&lt;easy_click_right&gt;</code></td>
->   <td><code>&lt;easyclick&gt;&lt;click_right&gt;</code></td>
+>   <td><code>&lt;easyclick_right&gt;</code></td>
 > </tr>
 > <tr>
 >   <td><code>&lt;easy_click_mid&gt;</code></td>
->   <td><code>&lt;easyclick&gt;&lt;click_mid&gt;</code></td>
+>   <td><code>&lt;easyclick_mid&gt;</code></td>
 > </tr>
 > <tr>
 >   <td><code>&lt;easy_click_hover&gt;</code></td>
@@ -549,6 +553,7 @@ Move a cursor using hints on the UI objects without clicking.
 
 ### **`<easyclick_all>`**
 This function is the [\<easyclick\>](./#easyclick) to work on all visible applications even if they are not in focus.
+Use `<easyclick_all_left>`, `<easyclick_all_right>`, or `<easyclick_all_mid>` to click once on a selected hint.
 
 **See Also**
 - [\<easyclick\>](./#easyclick)
@@ -560,6 +565,7 @@ This function is the [\<easyclick\>](./#easyclick) to work on all visible applic
 
 ### **`<gridmove>`**
 Move a cursor using tiled hints laid on the entire screen.
+Use `<gridmove_left>` or `<gridmove_right>` to click once on a selected grid point.
 To change fonts or colors, you can set the several options, such as `gridmove_bgcolor`, `gridmove_fontcolor`, `gridmove_fontname`, `gridmove_fontsize`, and `gridmove_fontweight`.
 In order to change the grid size, set the size with `gridmove_size` option. It assumes a text as its value, such as `12x8` for horizontal 12 cells and vertical 8 cells.
 

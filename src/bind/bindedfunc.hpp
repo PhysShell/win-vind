@@ -27,8 +27,7 @@ namespace vind
             using SPtr = std::shared_ptr<BindedFunc> ;
 
             explicit BindedFunc() ;
-            explicit BindedFunc(const std::string& name) ;
-            explicit BindedFunc(std::string&& name) ;
+            explicit BindedFunc(std::string name, SystemCall on_error=SystemCall::SUCCEEDED) ;
             virtual ~BindedFunc() noexcept ;
 
             BindedFunc(BindedFunc&&) ;
@@ -71,8 +70,8 @@ namespace vind
         class BindedFuncCreator: public BindedFunc {
         public:
             template <typename String>
-            explicit BindedFuncCreator(String&& name)
-            : BindedFunc(std::forward<String>(name))
+            explicit BindedFuncCreator(String&& name, SystemCall on_error=SystemCall::SUCCEEDED)
+            : BindedFunc(std::forward<String>(name), on_error)
             {}
 
             static std::unique_ptr<BindedFunc> create() {
@@ -119,8 +118,8 @@ namespace vind
 
         public:
             template <typename String>
-            explicit BindedFuncFlex(String&& name)
-            : BindedFuncCreator<Derived>(std::forward<String>(name))
+            explicit BindedFuncFlex(String&& name, SystemCall on_error=SystemCall::SUCCEEDED)
+            : BindedFuncCreator<Derived>(std::forward<String>(name), on_error)
             {}
         } ;
     }

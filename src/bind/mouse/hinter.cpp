@@ -8,6 +8,7 @@
 #include "core/background.hpp"
 #include "core/cmdmatcher.hpp"
 #include "core/cmdunit.hpp"
+#include "core/errlogger.hpp"
 #include "core/inputgate.hpp"
 #include "core/inputhub.hpp"
 #include "core/keycode.hpp"
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <future>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -116,19 +118,6 @@ namespace
         }
     } ;
 
-    using namespace std::chrono ;
-    template <typename FutureType>
-    void stop_renderer_and_wait(
-            HintRenderer& renderer,
-            FutureType& ft,
-            std::chrono::milliseconds wait_ms=50ms) {
-        // Stop drawing process and wait for finishing.
-        renderer.stop_drawing() ;
-
-        while(ft.wait_for(wait_ms) == std::future_status::timeout) {
-            // Do nothing, just wait.
-        }
-    }
 }
 
 namespace vind
@@ -159,10 +148,16 @@ namespace vind
         Hinter::Hinter(Hinter&&) = default ;
         Hinter& Hinter::operator=(Hinter&&) = default ;
 
-        void Hinter::start_matching(
+        std::optional<std::size_t> Hinter::start_matching(
                 const std::vector<util::Point2D>& points,
                 const std::vector<std::string>& hint_texts,
                 std::vector<core::CmdMatcher>& matchers) {
+            if(points.size() != hint_texts.size() || points.size() != matchers.size()) {
+                throw std::runtime_error("Hint positions, labels and matchers must have the same size.") ;
+            }
+            if(points.empty()) {
+                return std::nullopt ;
+            }
             auto& ihub = core::InputHub::get_instance() ;
 
             // If this function was called in insert/resident,
@@ -178,96 +173,128 @@ namespace vind
             std::vector<std::mutex> mtxes(hint_texts.size()) ;
 
             // Start drawing process asynchronously.
-            auto ft = pimpl->renderer_.launch_drawing(
+            auto& renderer = pimpl->renderer_ ;
+            auto ft = renderer.launch_drawing(
                     points, hint_texts, start_indices, mtxes) ;
 
-            while(true) {
-                if(!pimpl->bg_.update()) {
-                    continue ;
-                }
+            std::optional<std::size_t> selected ;
+            try {
+                while(ft.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
+                    if(!pimpl->bg_.update()) {
+                        continue ;
+                    }
 
-                // To use combined macros like <easyclick><click_left>,
-                // get the keys from the input queue rather than the mapped queue.
-                core::CmdUnit::SPtr inputs ;
-                std::uint16_t count ;
-                if(!ihub.get_typed_input(
-                        inputs, count, core::get_global_mode(), false)) {
-                    continue ;
-                }
+                    // To use combined macros like <easyclick><click_left>,
+                    // get the keys from the input queue rather than the mapped queue.
+                    core::CmdUnit::SPtr inputs ;
+                    std::uint16_t count ;
+                    if(!ihub.get_typed_input(
+                            inputs, count, core::get_global_mode(), false)) {
+                        continue ;
+                    }
 
-                if(inputs->is_containing(KEYCODE_ESC)
-                        || inputs->is_containing(KEYCODE_ENTER)) {
-                    break ;
-                }
-
-                if(inputs->is_containing(KEYCODE_BKSPACE)) {
-                    // If all matchers are an initial state,
-                    // the BackSpace is the same as Escape.
-                    if(matchers.front().history_size() == 0) {
+                    if(inputs->is_containing(KEYCODE_ESC)
+                            || inputs->is_containing(KEYCODE_ENTER)) {
                         break ;
                     }
 
+                    if(inputs->is_containing(KEYCODE_BKSPACE)) {
+                        // If all matchers are an initial state,
+                        // the BackSpace is the same as Escape.
+                        if(matchers.front().history_size() == 0) {
+                            break ;
+                        }
+
+                        for(std::size_t i = 0 ; i < matchers.size() ; i ++) {
+                            std::lock_guard<std::mutex> scoped_lock(mtxes[i]) ;
+                            auto& mt = matchers[i] ;
+                            mt.backward_state(1) ;
+
+                            if(mt.is_rejected()) {
+                                start_indices[i] = std::string::npos ;  // No more drawing
+                            }
+                            else {
+                                start_indices[i] = mt.history_size() ; // Draw only matches
+                            }
+                        }
+
+                        // Update display pixels to show back-spaced keys.
+                        util::refresh_display() ;
+                        continue ;
+                    }
+
+                    // Fetch out only the characters.
+                    core::CmdUnitSet ascii_set{} ;
+                    for(auto& key : *inputs) {
+                        if(!key.is_major_system()) {
+                            ascii_set.insert(key) ;
+                        }
+                    }
+                    if(ascii_set.empty()) {
+                        continue ;
+                    }
+                    core::CmdUnit ascii_unit(std::move(ascii_set)) ;
+
+                    bool break_loop = true ;
                     for(std::size_t i = 0 ; i < matchers.size() ; i ++) {
                         std::lock_guard<std::mutex> scoped_lock(mtxes[i]) ;
                         auto& mt = matchers[i] ;
-                        mt.backward_state(1) ;
+                        mt.update_state(ascii_unit) ;
+
+                        if(mt.is_accepted()) {
+                            selected = i ;
+                            break ;
+                        }
 
                         if(mt.is_rejected()) {
-                            start_indices[i] = std::string::npos ;  // No more drawing
+                            start_indices[i] = std::string::npos ; // No more drawing
                         }
                         else {
+                            break_loop = false ;
                             start_indices[i] = mt.history_size() ; // Draw only matches
                         }
                     }
 
-                    // Update display pixels to show back-spaced keys.
-                    util::refresh_display() ;
-                    continue ;
-                }
-
-                // Fetch out only the characters.
-                core::CmdUnitSet ascii_set{} ;
-                for(auto& key : *inputs) {
-                    if(!key.is_major_system()) {
-                        ascii_set.insert(key) ;
-                    }
-                }
-                if(ascii_set.empty()) {
-                    continue ;
-                }
-                core::CmdUnit ascii_unit(std::move(ascii_set)) ;
-
-                bool break_loop = true ;
-                for(std::size_t i = 0 ; i < matchers.size() ; i ++) {
-                    std::lock_guard<std::mutex> scoped_lock(mtxes[i]) ;
-                    auto& mt = matchers[i] ;
-                    mt.update_state(ascii_unit) ;
-
-                    if(mt.is_accepted()) {
-                        util::set_cursor_pos(points[i]) ;
+                    if(selected || break_loop) {
                         break ;
                     }
-
-                    if(mt.is_rejected()) {
-                        start_indices[i] = std::string::npos ; // No more drawing
-                    }
                     else {
-                        break_loop = false ;
-                        start_indices[i] = mt.history_size() ; // Draw only matches
+                        // If input a key, the display should be refreshed.
+                        util::refresh_display() ;
                     }
                 }
-
-                if(break_loop) {
-                    break ;
-                }
-                else {
-                    // If input a key, the display should be refreshed.
+                renderer.stop_drawing() ;
+                ft.get() ;
+                util::refresh_display() ;
+            }
+            catch(...) {
+                renderer.stop_drawing() ;
+                ft.wait() ;
+                try {
                     util::refresh_display() ;
                 }
+                catch(const std::runtime_error& error) {
+                    PRINT_ERROR(error.what()) ;
+                }
+                throw ;
             }
+            return selected ;
+        }
 
-            stop_renderer_and_wait(pimpl->renderer_, ft) ;
-            util::refresh_display() ;
+        SystemCall Hinter::select_point(
+                const std::vector<util::Point2D>& points,
+                const std::vector<std::string>& hint_texts,
+                std::vector<core::CmdMatcher>& matchers,
+                HintClick click) {
+            auto selected = start_matching(points, hint_texts, matchers) ;
+            if(!selected) {
+                return SystemCall::ABORT_SEQUENCE ;
+            }
+            util::set_cursor_pos(points[*selected]) ;
+            if(click) {
+                click(1, "") ;
+            }
+            return SystemCall::SUCCEEDED ;
         }
 
         void Hinter::set_style(

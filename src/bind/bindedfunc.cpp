@@ -17,17 +17,15 @@ namespace vind
         struct BindedFunc::Impl {
             std::string name_ ;
             std::size_t id_ ;
+            SystemCall on_error_ ;
 
             explicit Impl()
-            : Impl("undefined_function")
+            : Impl("undefined_function", SystemCall::SUCCEEDED)
             {}
-            explicit Impl(const std::string& name)
-            : name_(name),
-              id_(name_to_id(name_))
-            {}
-            explicit Impl(std::string&& name)
+            explicit Impl(std::string&& name, SystemCall on_error)
             : name_(std::move(name)),
-              id_(name_to_id(name_))
+              id_(name_to_id(name_)),
+              on_error_(on_error)
             {}
 
             void calibrate_absorber_state() {
@@ -55,11 +53,8 @@ namespace vind
         BindedFunc::BindedFunc()
         : pimpl(std::make_unique<Impl>())
         {}
-        BindedFunc::BindedFunc(const std::string& name)
-        : pimpl(std::make_unique<Impl>(util::A2a(name)))
-        {}
-        BindedFunc::BindedFunc(std::string&& name)
-        : pimpl(std::make_unique<Impl>(util::A2a(std::move(name))))
+        BindedFunc::BindedFunc(std::string name, SystemCall on_error)
+        : pimpl(std::make_unique<Impl>(util::A2a(std::move(name)), on_error))
         {}
 
         BindedFunc::~BindedFunc() noexcept              = default ;
@@ -91,16 +86,14 @@ namespace vind
 
         SystemCall BindedFunc::process(
                 std::uint16_t count, const std::string& args) {
-            auto result = SystemCall::SUCCEEDED ;
-
             try {
-                result = do_process(count, args) ;
+                return do_process(count, args) ;
             }
             catch(const std::runtime_error& e) {
                 error_process(e) ;
             }
 
-            return result ;
+            return pimpl->on_error_ ;
         }
 
         void BindedFunc::reconstruct() {

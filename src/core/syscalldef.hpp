@@ -7,6 +7,7 @@ namespace vind
         SUCCEEDED   = 0b0000'0000,
         TERMINATE   = 0b0000'0001,
         RECONSTRUCT = 0b0000'0010,
+        ABORT_SEQUENCE = 0b0000'0100,
     } ;
 }
 

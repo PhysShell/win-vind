@@ -2,10 +2,12 @@
 #define _HINTER_HPP
 
 #include "core/cmdmatcher.hpp"
+#include "core/syscalldef.hpp"
 #include "opt/option.hpp"
 #include "util/point2d.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +16,8 @@ namespace vind
 {
     namespace bind
     {
+        using HintClick = void (*)(std::uint16_t, const std::string&) ;
+
         class Hinter {
         private:
             struct Impl ;
@@ -30,10 +34,16 @@ namespace vind
             Hinter(Hinter&&) ;
             Hinter& operator=(Hinter&&) ;
 
-            void start_matching(
+            std::optional<std::size_t> start_matching(
                 const std::vector<util::Point2D>& points,
                 const std::vector<std::string>& hint_texts,
                 std::vector<core::CmdMatcher>& matchers) ;
+
+            SystemCall select_point(
+                const std::vector<util::Point2D>& points,
+                const std::vector<std::string>& hint_texts,
+                std::vector<core::CmdMatcher>& matchers,
+                HintClick click) ;
 
             void set_style(
                 const std::string& font_color,

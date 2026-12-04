@@ -33,17 +33,16 @@ namespace vind
 
         //SwitchWindow
         SwitchWindow::SwitchWindow()
-        : BindedFuncVoid("switch_window"),
+        : BindedFuncFlex("switch_window", SystemCall::ABORT_SEQUENCE),
           pimpl(std::make_unique<Impl>())
         {}
         SwitchWindow::~SwitchWindow() noexcept                = default ;
         SwitchWindow::SwitchWindow(SwitchWindow&&)            = default ;
         SwitchWindow& SwitchWindow::operator=(SwitchWindow&&) = default ;
 
-        void SwitchWindow::sprocess(
+        SystemCall SwitchWindow::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
-            using core::Mode ;
             auto& igate = core::InputGate::get_instance() ;
             auto& ihub = core::InputHub::get_instance() ;
 
@@ -64,45 +63,28 @@ namespace vind
                     continue ;
                 }
 
-                bool break_flag = false ;
-                do {
-                    core::CmdUnit::SPtr input ;
-                    std::uint16_t count ;
-                    if(!ihub.fetch_input(input, count, mode, false)) {
-                        continue ;
-                    }
-
-                    if(input->is_containing(KEYCODE_ESC) ||
-                            input->is_containing(KEYCODE_ENTER)) {
-                        break_flag = true ;
-                        break ;
-                    }
-
-                    if(input->is_containing(KEYCODE_H)) {
-                        igate.pushup(KEYCODE_LEFT) ;
-                        continue ;
-                    }
-                    if(input->is_containing(KEYCODE_L)) {
-                        igate.pushup(KEYCODE_RIGHT) ;
-                        continue ;
-                    }
-
-                    if(input->empty()) {
-                        input->execute(count) ;
-                        break_flag = true ;  // executed some commands.
-                        continue ;
-                    }
-
-                    // Map the inputs except for h and l.
-                    ihub.enqueue_mapped(input, count, mode) ;
-                } while(!ihub.is_empty_queue()) ;
-
-                if(break_flag) {
+                // Queued commands belong to the caller, not the Alt+Tab picker.
+                core::CmdUnit::SPtr input ;
+                std::uint16_t count ;
+                if(!ihub.get_typed_input(input, count, mode, false)) {
+                    continue ;
+                }
+                if(input->is_containing(KEYCODE_ESC)) {
+                    igate.release_virtually(KEYCODE_ESC) ;
+                    igate.pushup(KEYCODE_ESC) ;
+                    return SystemCall::ABORT_SEQUENCE ;
+                }
+                if(input->is_containing(KEYCODE_ENTER)) {
                     break ;
+                }
+                if(input->is_containing(KEYCODE_H)) {
+                    igate.pushup(KEYCODE_LEFT) ;
+                }
+                if(input->is_containing(KEYCODE_L)) {
+                    igate.pushup(KEYCODE_RIGHT) ;
                 }
             }
 
-            igate.release_virtually(KEYCODE_ESC) ;
             igate.release_virtually(KEYCODE_ENTER) ;
             alt.release() ;
 
@@ -110,7 +92,7 @@ namespace vind
             Sleep(50) ; //send select-message to OS(wait)
             JumpToActiveWindow::sprocess(1, "") ;
 
-            ihub.clear_queue() ;
+            return SystemCall::SUCCEEDED ;
         }
     }
 }

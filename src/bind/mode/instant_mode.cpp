@@ -76,6 +76,10 @@ namespace vind
                         continue ;
                     }
                     res = util::enum_or(res, output->execute(count)) ;
+                    if(util::enum_has_bits(res, SystemCall::ABORT_SEQUENCE)) {
+                        ihub.clear_queue() ;
+                        break ;
+                    }
                 }
 
                 break ;

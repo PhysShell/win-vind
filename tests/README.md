@@ -19,6 +19,8 @@ $ ctest -C Debug --test-dir build_mingw --output-on-failure
 ```
 
 ## Runtime Test
+On Windows with Visual Studio 2022, run `python tests/runtime/hint_contract.py` from the repository root for the hint cancellation and click checks. The fixture builds a disposable copy under `build` and substitutes the click receiver, cursor, hint drawing, keyboard input and UI Automation scan. It exercises CLI and mapped command dispatch without sending input to desktop applications. Use `--source <checkout>` to compare a baseline and `--case <name>` to run a specific scenario.
+
 This tool uses to test for integration.
 Specify the path of executable file after built win-vind, and then this tools generate proper keystrokes to check the win-vind behavior. However, It enumlates user inputs actually, so may destroy other applications that are currently running. For this, it should be run in a virtual environment such as VirtualBox.
 

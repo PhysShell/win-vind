@@ -368,7 +368,12 @@ namespace vind
                         for(auto input : request_inputs) {
                             // Process functions or external keys included in the argument.
                             // e.g. <move_cursor_left>, {abcd}
-                            handle_system_call(input->execute(1)) ;
+                            auto result = input->execute(1) ;
+                            handle_system_call(result) ;
+                            if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
+                                ihub.clear_queue() ;
+                                break ;
+                            }
                         }
 
                         std::memset(data.get(), 0, pimpl->memsize_) ;
@@ -422,7 +427,11 @@ namespace vind
                     }
                 }
 
-                handle_system_call(input->execute(count)) ;
+                auto result = input->execute(count) ;
+                handle_system_call(result) ;
+                if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
+                    ihub.clear_queue() ;
+                }
 
                 // correct the state to avoid cases that a virtual key
                 // is judged to be pressed, though a real key is released.

@@ -298,8 +298,8 @@ Let's do the last tutorial!
    ```vim
    " Write to your .vindrc.
    set cmd_fontname = Arial
-   inoremap <ctrl-shift-f> <easyclick><click_left>
-   inoremap <ctrl-shift-s> <switch_window><easyclick><click_left>
+   inoremap <ctrl-shift-f> <easyclick_left>
+   inoremap <ctrl-shift-s> <switch_window><easyclick_left>
    noremap <ctrl-1> :!notepad<cr>
    ```
 1. If you are done, try reloading `.vindrc` with `:source` of win-vind. (No arguments are needed.)

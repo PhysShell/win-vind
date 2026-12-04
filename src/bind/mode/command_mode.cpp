@@ -18,6 +18,7 @@
 #include "util/container.hpp"
 #include "util/debug.hpp"
 #include "util/def.hpp"
+#include "util/type_traits.hpp"
 
 
 #include <algorithm>
@@ -185,6 +186,9 @@ namespace vind
                     if(unit->empty()) {
                         called = true ;
                         result = unit->execute(1, args) ;
+                        if(util::enum_has_bits(result, SystemCall::ABORT_SEQUENCE)) {
+                            break ;
+                        }
                     }
                 }
                 if(!called) {

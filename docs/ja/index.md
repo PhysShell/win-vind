@@ -52,9 +52,9 @@ set easyclick_fontcolor=34495E
 imap <capslock> {<ctrl>}
 
 " 便利なショートカットを定義します
-inoremap <ctrl-shift-f> <easyclick><click_left>
-inoremap <ctrl-shift-m> <gridmove><click_left>
-inoremap <ctrl-shift-s> <switch_window><easyclick><click_left>
+inoremap <ctrl-shift-f> <easyclick_left>
+inoremap <ctrl-shift-m> <gridmove_left>
+inoremap <ctrl-shift-s> <switch_window><easyclick_left>
 
 " アプリケーションの起動を登録します
 noremap <ctrl-1> :! gvim<cr>

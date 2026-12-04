@@ -56,18 +56,18 @@ gnnoremap t <jump_cursor_to_active_window>
 
 " @ Complex Mouse Controls
 gnnoremap f <jump_cursor_with_keybrd_layout>
-gnnoremap FF <easyclick><click_left>
-gnnoremap Fo <easyclick><click_left>
-gnnoremap Fa <easyclick><click_right>
-gnnoremap Fm <easyclick><click_mid>
+gnnoremap FF <easyclick_left>
+gnnoremap Fo <easyclick_left>
+gnnoremap Fa <easyclick_right>
+gnnoremap Fm <easyclick_mid>
 gnnoremap Fh <easyclick>
 gnnoremap Ft <focus_textarea>
 gnnoremap <ctrl-m> <gridmove>
 
-gnnoremap AA <easyclick_all><click_left>
-gnnoremap Ao <easyclick_all><click_left>
-gnnoremap Aa <easyclick_all><click_right>
-gnnoremap Am <easyclick_all><click_mid>
+gnnoremap AA <easyclick_all_left>
+gnnoremap Ao <easyclick_all_left>
+gnnoremap Aa <easyclick_all_right>
+gnnoremap Am <easyclick_all_mid>
 gnnoremap Ah <easyclick_all>
 
 " @

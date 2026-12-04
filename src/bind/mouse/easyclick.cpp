@@ -110,16 +110,21 @@ namespace
             scanner.scan(hwnd, elements) ;
         }
 
+        const auto initial_count = positions.size() ;
         for(auto& elem : elements) {
             RECT rect ;
             if(util::is_failed(elem->get_CachedBoundingRectangle(&rect))) {
                 throw RUNTIME_EXCEPT("Could not get a rectangle of a element.") ;
             }
 
-            if(util::is_fully_in_range(rect, root_rect)) {
+            if(util::width(rect) > 0 && util::height(rect) > 0
+                    && !util::is_offscreen(elem) && util::is_fully_in_range(rect, root_rect)) {
                 positions.emplace_back(
                     util::center_x(rect), util::center_y(rect)) ;
             }
+        }
+        if(positions.size() == initial_count) {
+            return false ;
         }
 
         // enumerate all window owned by the foreground window process.
@@ -131,9 +136,6 @@ namespace
             }
         }
 
-        if(positions.empty()) {
-            return false ;
-        }
         util::remove_deplication(positions) ;
         return true ;
     }
@@ -148,18 +150,20 @@ namespace vind
         struct EasyClick::Impl {
             Hinter hinter_ ;
             UIScanner scanner_ ;
+            HintClick click_ ;
 
-            Impl()
+            explicit Impl(HintClick click)
             : hinter_(opt::search_options(
                 opt::AsyncUIACacheBuilder().name(),
                 opt::VCmdLine().name())),
-              scanner_()
+              scanner_(),
+              click_(click)
             {}
         } ;
 
-        EasyClick::EasyClick()
-        : BindedFuncVoid("easyclick"),
-          pimpl(std::make_unique<Impl>())
+        EasyClick::EasyClick(const char* name, HintClick click)
+        : BindedFuncFlex(name, SystemCall::ABORT_SEQUENCE),
+          pimpl(std::make_unique<Impl>(click))
         {
             opt::AsyncUIACacheBuilder::register_properties(
                     pimpl->scanner_.get_properties()) ;
@@ -169,7 +173,7 @@ namespace vind
         EasyClick::EasyClick(EasyClick&&) = default ;
         EasyClick& EasyClick::operator=(EasyClick&&) = default ;
 
-        void EasyClick::sprocess(
+        SystemCall EasyClick::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
             auto& settable = core::SetTable::get_instance() ;
@@ -179,11 +183,11 @@ namespace vind
 
             auto hwnd = util::get_foreground_window() ;
             if(!hwnd) {
-                return ;
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
             if(!scan_ui_objects(hwnd, pimpl->scanner_, elems, points)) {
-                return ;
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
             std::vector<core::Hint> hints ;
@@ -201,7 +205,7 @@ namespace vind
                 matchers.emplace_back(std::move(cmds)) ;
             }
 
-            pimpl->hinter_.start_matching(points, hint_texts, matchers) ;
+            return pimpl->hinter_.select_point(points, hint_texts, matchers, pimpl->click_) ;
         }
 
         void EasyClick::reconstruct() {
@@ -287,18 +291,20 @@ namespace vind
         struct EasyClickAll::Impl {
             Hinter hinter_ ;
             UIScanner scanner_ ;
+            HintClick click_ ;
 
-            Impl()
+            explicit Impl(HintClick click)
             : hinter_(opt::search_options(
                 opt::AsyncUIACacheBuilder().name(),
                 opt::VCmdLine().name())),
-              scanner_()
+              scanner_(),
+              click_(click)
             {}
         } ;
 
-        EasyClickAll::EasyClickAll()
-        : BindedFuncVoid("easyclick_all"),
-          pimpl(std::make_unique<Impl>())
+        EasyClickAll::EasyClickAll(const char* name, HintClick click)
+        : BindedFuncFlex(name, SystemCall::ABORT_SEQUENCE),
+          pimpl(std::make_unique<Impl>(click))
         {
             opt::AsyncUIACacheBuilder::register_properties(
                     pimpl->scanner_.get_properties()) ;
@@ -308,7 +314,7 @@ namespace vind
         EasyClickAll::EasyClickAll(EasyClickAll&&) = default ;
         EasyClickAll& EasyClickAll::operator=(EasyClickAll&&) = default ;
 
-        void EasyClickAll::sprocess(
+        SystemCall EasyClickAll::sprocess(
                 std::uint16_t UNUSED(count),
                 const std::string& UNUSED(args)) {
             auto& settable = core::SetTable::get_instance() ;
@@ -319,15 +325,17 @@ namespace vind
             }
 
             if(hwnds.empty()) {
-                return ;
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
             std::vector<util::SmartElement> elems ;
             std::vector<util::Point2D> points ;
             for(auto hwnd : hwnds) {
-                if(!scan_ui_objects(hwnd, pimpl->scanner_, elems, points)) {
-                    return ;
-                }
+                elems.clear() ;
+                scan_ui_objects(hwnd, pimpl->scanner_, elems, points) ;
+            }
+            if(points.empty()) {
+                return SystemCall::ABORT_SEQUENCE ;
             }
 
             std::vector<core::Hint> hints ;
@@ -345,7 +353,7 @@ namespace vind
                 matchers.emplace_back(std::move(cmds)) ;
             }
 
-            pimpl->hinter_.start_matching(points, hint_texts, matchers) ;
+            return pimpl->hinter_.select_point(points, hint_texts, matchers, pimpl->click_) ;
         }
 
         void EasyClickAll::reconstruct() {
