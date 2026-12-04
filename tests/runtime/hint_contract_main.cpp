@@ -1,6 +1,7 @@
 #include "bind/bindinglist.hpp"
 #include "bind/syscmd/source.hpp"
 #include "core/cmdunit.hpp"
+#include "core/cmdparser.hpp"
 #include "core/entry.hpp"
 #include "core/inputgate.hpp"
 #include "core/inputhub.hpp"
@@ -273,10 +274,24 @@ int main(int argc, char** argv) {
         hub.do_typing(std::make_shared<core::CmdUnit>(core::CmdUnitSet{KEYCODE_F12})) ;
     }
     else if(!profile) {
+        if(name == "queue-independent") {
+            for(const auto& command : core::parse_command("<click_right>")) {
+                hub.enqueue(command, 1) ;
+            }
+        }
         core::VindEntry client([] {}, mapping_name) ;
         client.send_command_request(scenario.command) ;
     }
     entry.update() ;
+
+    if(name == "queue-independent") {
+        const bool passed = mouse_events == std::vector<int>{MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP}
+            && click_positions == std::vector<int>{20, 20} && scenario.keys.empty() ;
+        std::cout << (passed ? "PASS " : "FAIL ") << name
+            << ": expected exactly one independently queued right click at x=20"
+            << ", observed " << mouse_events.size() << " mouse events\n" ;
+        return passed ? 0 : 1 ;
+    }
 
     if(name == "retry") {
         if(!mouse_events.empty()) {
